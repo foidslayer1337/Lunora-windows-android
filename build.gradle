@@ -1,0 +1,10 @@
+plugins {
+    id 'com.android.application' version '8.6.1' apply false
+}
+
+// Run the `wrapper` task from this root project to generate Gradle wrapper files.
+// AGP 8.6.x requires Gradle 8.7.
+tasks.wrapper {
+    gradleVersion = '8.7'
+    distributionType = Wrapper.DistributionType.BIN
+}

@@ -5,7 +5,4 @@
 *.iml
 local.properties
 **/local.properties
-outputs/
-*.apk
-*.aab
 .DS_Store
