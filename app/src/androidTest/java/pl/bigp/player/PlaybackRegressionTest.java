@@ -32,7 +32,8 @@ public class PlaybackRegressionTest {
     private void waitFor(String script) throws Exception {
         long end=SystemClock.elapsedRealtime()+30000;
         while(SystemClock.elapsedRealtime()<end){
-            if("true".equals(js(script)))return;
+            try{if("true".equals(js(script)))return;}
+            catch(TimeoutException loading){/* A navigation may replace the document before its callback runs. */}
             SystemClock.sleep(120);
         }
         fail(script+" state="+js("JSON.stringify(nativeState)"));
@@ -82,11 +83,11 @@ public class PlaybackRegressionTest {
     @Test public void playsAudioAndAdvancesWhileActivityIsInBackground() throws Exception {
         Uri uri=tone();
         MainActivity activity=openPlayer();
+        java.lang.reflect.Field serviceField=MainActivity.class.getDeclaredField("nativePlayer");
+        serviceField.setAccessible(true);
         try{
             js("renderSongs(['Pierwszy','Drugi'].map(name=>({name,artist:'Test',documentUri:"+JSONObject.quote(uri.toString())+"})));document.querySelector('#results .songline button').click()");
             waitFor("nativeState.playing===true && nativeState.duration>=5900");
-            java.lang.reflect.Field serviceField=MainActivity.class.getDeclaredField("nativePlayer");
-            serviceField.setAccessible(true);
             PlaybackService service=(PlaybackService)serviceField.get(activity);
             test.runOnMainSync(()->activity.moveTaskToBack(true));
             long end=SystemClock.elapsedRealtime()+22000;
@@ -100,8 +101,9 @@ public class PlaybackRegressionTest {
             }
             fail("Second track did not continue in background: "+state);
         }finally{
-            js("nativeCommand('stop')");
-            test.runOnMainSync(activity::finish);
+            PlaybackService service=(PlaybackService)serviceField.get(activity);
+            JSONObject stop=new JSONObject().put("command","stop");
+            test.runOnMainSync(()->{if(service!=null)service.command(stop);activity.finish();});
             context.getContentResolver().delete(uri,null,null);
         }
     }
