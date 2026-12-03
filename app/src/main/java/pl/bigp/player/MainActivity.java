@@ -9,6 +9,10 @@ import androidx.webkit.WebViewAssetLoader;
 
 public class MainActivity extends Activity {
     private final java.util.Map<String,org.json.JSONObject> streams = new java.util.concurrent.ConcurrentHashMap<>();
+    private android.media.session.MediaSession session;
+    private android.app.NotificationManager notifications;
+    private Uri selectedFile;
+    private String selectedArtKey;
     private ValueCallback<Uri[]> selection;
     private WebView view;
 
@@ -27,6 +31,8 @@ public class MainActivity extends Activity {
                 if ("https".equals(uri.getScheme()) && "appassets.androidplatform.net".equals(uri.getHost())
                         && "/catalog".equals(uri.getPath())) return searchMusic(uri.getQueryParameter("q"));
                 if ("https".equals(uri.getScheme()) && "appassets.androidplatform.net".equals(uri.getHost())) {
+                    if ("/art".equals(uri.getPath())) return soundcloudArt(uri.getQueryParameter("id"));
+                    if ("/local-art".equals(uri.getPath())) return localArt(uri.getQueryParameter("key"));
                     if ("/spotify".equals(uri.getPath())) return spotify(uri.getQueryParameter("id"));
                     if ("/resolve".equals(uri.getPath())) return resolve(uri.getQueryParameter("id"));
                     if ("/listen".equals(uri.getPath())) return listen(uri.getQueryParameter("id"),request);
@@ -62,6 +68,7 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        setupMedia();
         setContentView(view);
         view.loadUrl("https://appassets.androidplatform.net/assets/index.html");
     }
@@ -78,9 +85,9 @@ public class MainActivity extends Activity {
             org.json.JSONObject info = new org.json.JSONObject(engine.execute(command).getOut());
             if (!info.getString("url").startsWith("https://")) throw new java.io.IOException();
             if(sc && info.optString("protocol").startsWith("m3u8"))
-                return json(new org.json.JSONObject().put("ready",true).put("hls",info.getString("url")).toString());
+                return json(new org.json.JSONObject().put("ready",true).put("hls",info.getString("url")).put("image",artwork(info)).toString());
             streams.put(id,info);
-            return json("{\"ready\":true}");
+            return json(new org.json.JSONObject().put("ready",true).put("image",artwork(info)).toString());
         } catch(Exception e) { return json("{\"ready\":false}"); }
     }
     private WebResourceResponse listen(String id, WebResourceRequest request) {
@@ -132,10 +139,110 @@ public class MainActivity extends Activity {
                 if(song==null || !song.optString("id").matches("[0-9]{1,16}"))continue;
                 result.put(new org.json.JSONObject().put("soundcloud","sc:"+song.getString("id"))
                     .put("name",song.optString("title")).put("artist",song.optString("uploader","SoundCloud"))
-                    .put("image",song.optString("thumbnail","")));
+                    .put("image",artwork(song)));
             }
             return json(result.toString());
         } catch(Exception error){return json("{\"unavailable\":true}");}
+    }
+    private WebResourceResponse soundcloudArt(String id){
+        if(id==null || !id.matches("sc:[0-9]{1,16}"))return json("{}");
+        java.net.HttpURLConnection conn=null;
+        try{
+            conn=(java.net.HttpURLConnection)new java.net.URL("https://soundcloud.com/oembed?format=json&url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F"+id.substring(3)).openConnection();
+            conn.setConnectTimeout(5000);conn.setReadTimeout(6000);
+            try(java.util.Scanner reader=new java.util.Scanner(conn.getInputStream(),"UTF-8")){
+                return json(reader.useDelimiter("\\A").next());
+            }
+        }catch(Exception e){return json("{}");}
+        finally{if(conn!=null)conn.disconnect();}
+    }
+    private String artwork(org.json.JSONObject item){
+        String url=item.optString("thumbnail","");
+        if(url.startsWith("https://")) return url;
+        org.json.JSONArray images=item.optJSONArray("thumbnails");
+        for(int i=images==null?-1:images.length()-1;i>=0;i--){
+            org.json.JSONObject img=images.optJSONObject(i);
+            if(img!=null && img.optString("url").startsWith("https://"))return img.optString("url");
+        }
+        return "";
+    }
+
+    private WebResourceResponse localArt(String key){
+        Uri uri=selectedFile;
+        if(uri==null || key==null || !key.equals(selectedArtKey))return json("{}");
+        android.media.MediaMetadataRetriever tags=new android.media.MediaMetadataRetriever();
+        try{
+            tags.setDataSource(this,uri);
+            byte[] raw=tags.getEmbeddedPicture();
+            if(raw==null)return json("{}");
+            android.graphics.BitmapFactory.Options opt=new android.graphics.BitmapFactory.Options();
+            opt.inJustDecodeBounds=true;
+            android.graphics.BitmapFactory.decodeByteArray(raw,0,raw.length,opt);
+            opt.inJustDecodeBounds=false;opt.inSampleSize=1;
+            while(Math.max(opt.outWidth,opt.outHeight)/opt.inSampleSize>384)opt.inSampleSize*=2;
+            android.graphics.Bitmap bmp=android.graphics.BitmapFactory.decodeByteArray(raw,0,raw.length,opt);
+            if(bmp==null)return json("{}");
+            java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG,75,bytes);bmp.recycle();
+            return json(new org.json.JSONObject().put("image","data:image/jpeg;base64,"+
+                android.util.Base64.encodeToString(bytes.toByteArray(),android.util.Base64.NO_WRAP)).toString());
+        }catch(Exception e){return json("{}");}
+        finally{try{tags.release();}catch(Exception ignored){}}
+    }
+
+    private void setupMedia(){
+        notifications=(android.app.NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+        if(android.os.Build.VERSION.SDK_INT>=26) notifications.createNotificationChannel(
+            new android.app.NotificationChannel("playback","Odtwarzanie",android.app.NotificationManager.IMPORTANCE_LOW));
+        session=new android.media.session.MediaSession(this,"Lunora");
+        session.setCallback(new android.media.session.MediaSession.Callback(){
+            @Override public void onPlay(){view.evaluateJavascript("audio.play().catch(()=>{})",null);}
+            @Override public void onPause(){view.evaluateJavascript("audio.pause()",null);}
+            @Override public void onSkipToNext(){view.evaluateJavascript("byId('next').click()",null);}
+            @Override public void onSkipToPrevious(){view.evaluateJavascript("byId('prev').click()",null);}
+        });
+        if(androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER))
+            androidx.webkit.WebViewCompat.addWebMessageListener(view,"LunoraMedia",
+                java.util.Collections.singleton("https://appassets.androidplatform.net"),(v,message,origin,main,reply)->{
+                    if(!main || isFinishing() || isDestroyed())return;
+                    try{publish(new org.json.JSONObject(message.getData()));}catch(Exception ignored){}
+                });
+    }
+
+    private void publish(org.json.JSONObject song){
+        if(!song.optBoolean("active")){notifications.cancel(19);session.setActive(false);return;}
+        String title=song.optString("name"),artist=song.optString("artist");
+        boolean playing=song.optBoolean("playing");
+        long actions=android.media.session.PlaybackState.ACTION_PLAY_PAUSE |
+            android.media.session.PlaybackState.ACTION_PLAY | android.media.session.PlaybackState.ACTION_PAUSE;
+        if(song.optBoolean("next"))actions|=android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT;
+        if(song.optBoolean("prev"))actions|=android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS;
+        session.setMetadata(new android.media.MediaMetadata.Builder()
+            .putString(android.media.MediaMetadata.METADATA_KEY_TITLE,title)
+            .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST,artist)
+            .putLong(android.media.MediaMetadata.METADATA_KEY_DURATION,song.optLong("duration")).build());
+        session.setPlaybackState(new android.media.session.PlaybackState.Builder().setActions(actions)
+            .setState(playing?android.media.session.PlaybackState.STATE_PLAYING:android.media.session.PlaybackState.STATE_PAUSED,
+                song.optLong("position"),playing?1f:0f).build());
+        session.setActive(true);
+        android.app.Notification.Builder note=android.os.Build.VERSION.SDK_INT>=26?
+            new android.app.Notification.Builder(this,"playback"):new android.app.Notification.Builder(this);
+        Intent open=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        note.setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(title).setContentText(artist)
+            .setContentIntent(android.app.PendingIntent.getActivity(this,0,open,android.app.PendingIntent.FLAG_IMMUTABLE))
+            .setShowWhen(false).setOnlyAlertOnce(true).setOngoing(playing)
+            .setVisibility(android.app.Notification.VISIBILITY_PUBLIC)
+            .setStyle(new android.app.Notification.MediaStyle().setMediaSession(session.getSessionToken()));
+        notifications.notify(19,note.build());
+    }
+    @Override public void onBackPressed(){
+        view.evaluateJavascript("typeof backToShelf==='function' && backToShelf()", value->{
+            if(!"true".equals(value))super.onBackPressed();
+        });
+    }
+    @Override protected void onDestroy(){
+        if(session!=null){session.release();notifications.cancel(19);}
+        super.onDestroy();
     }
     private WebResourceResponse json(String value) {
         return new WebResourceResponse("application/json", "UTF-8",
@@ -144,6 +251,9 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == 1 && selection != null) {
+            selectedFile = result == RESULT_OK && data != null ? data.getData() : null;
+            selectedArtKey = selectedFile == null ? "" : java.util.UUID.randomUUID().toString();
+            view.evaluateJavascript("window.localArtKey="+org.json.JSONObject.quote(selectedArtKey),null);
             selection.onReceiveValue(result == RESULT_OK && data != null && data.getData() != null
                 ? new Uri[]{data.getData()} : null);
             selection = null;
