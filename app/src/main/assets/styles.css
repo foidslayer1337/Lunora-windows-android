@@ -122,4 +122,19 @@ dialog form,#options {display:grid;gap:8px}
 @keyframes enter {from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 main>section:not([hidden]),dialog[open] {animation:enter .22s ease-out}
 @media (prefers-reduced-motion:reduce) {*,*::before,*::after {animation:none!important;transition:none!important}}
-@media (prefers-reduced-transparency:reduce) {.glass,dialog,footer.glass,#misses {backdrop-filter:none;background:#232d40}}
+/* Album colours illuminate the inside of the player. Keep controls on a dark, stable surface. */
+.playerGlass {position:relative;isolation:isolate;overflow:hidden;padding:clamp(16px,5vw,26px);border:1px solid #e8ffff65;border-radius:34px;background:#1a2537;box-shadow:inset 0 1px 2px #fff8,0 18px 42px #050a184d}
+#ambientArt {position:absolute;z-index:-2;inset:-10%;width:120%;height:120%;border-radius:0;filter:blur(30px) saturate(155%);opacity:.5;pointer-events:none}
+#ambientArt:not([src]) {visibility:hidden}
+.playerGlass::before {content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(145deg,#efffff26,transparent 28%),linear-gradient(0deg,#101726eb,transparent 86%);pointer-events:none}
+.sleeve {max-width:100%;border:1px solid #f1fffeb5;box-shadow:0 12px 26px #08112077,0 0 0 4px #edffff13}
+.sleeve::after {content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 1px 2px #fff9,inset 0 -2px 6px #9fb6da55}
+.transport {border-radius:32px;background:linear-gradient(155deg,#d9ffff27,#abc5e20d 56%,#9ad6cd26);border:1px solid #eeffff51;box-shadow:var(--shine);margin:16px 0 0;padding:7px;gap:4px;justify-content:space-evenly}
+.transport button:not(#bigPlay) {border:0;background:transparent;box-shadow:none}
+#bigPlay {flex:none;box-shadow:inset 0 2px 2px #fff,inset 0 -3px 4px #40788b66,0 4px 14px #06182655}
+#island,.eqPanel,footer.glass,dialog {border-color:#e4ffff68;box-shadow:inset 1px 2px 2px #fff6,inset -1px -1px 2px #c6f7ff47,0 12px 30px #060e204d}
+#island {background:linear-gradient(145deg,#b0fcc035,#0d1622c9 46%,#59659877);backdrop-filter:blur(14px)}
+footer.glass {background-color:#1323369e}
+#tabs::before {background:linear-gradient(153deg,#dfffff55,transparent 56%,#d1fff327);box-shadow:inset 1px 1px 2px #ffffffe0,inset -1px -1px 1px #bddfff61,0 2px 6px #0e162a77}
+@media (max-width:360px) {.transport button {padding-inline:6px;font-size:14px}#bigPlay {width:50px;height:50px}}
+@media (prefers-reduced-transparency:reduce) {.glass,dialog,footer.glass,#misses,#island,.transport {backdrop-filter:none;background:#232d40}#ambientArt {visibility:hidden}}

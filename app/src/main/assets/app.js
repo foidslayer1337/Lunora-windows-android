@@ -3,10 +3,35 @@ const audio = byId('audio');
 const artworkRequests=new Map();
 
 let queue = [], index = -1, localUrl, searchVersion = 0, playVersion = 0;
+// Prepare the next remote track while the current one is audible. Share even an unfinished lookup.
+let upcoming = null;
+const streamLifetime = 4 * 60 * 1000;
+async function resolveStream(id) {
+  const response = await fetch('/resolve?id=' + encodeURIComponent(id));
+  const result = await response.json();
+  if (!result.ready) throw new Error('Stream unavailable');
+  return result;
+}
+function prepareNext() {
+  if (audio.paused || audio.ended) return;
+  const next = queue[index + 1];
+  const id = next && (next.soundcloud || next.video);
+  if (!id) { upcoming = null; return; }
+  if (upcoming?.id === id && Date.now() - upcoming.started < streamLifetime) return;
+  upcoming = {id, started: Date.now(), result: resolveStream(id).catch(() => null)};
+}
+audio.addEventListener('playing', prepareNext);
+audio.addEventListener('timeupdate', () => {
+  if (audio.duration - audio.currentTime < 30) prepareNext();
+});
+
 async function play(list, position) {
   const song = list[position];
   if (!song) return;
   const version = ++playVersion;
+  const prepared = upcoming;
+  upcoming = null;
+  audio.onerror = null;
   queue = list.slice(); index = position;
   byId('prev').disabled = index === 0;
   byId('next').disabled = index + 1 >= queue.length;
@@ -22,9 +47,19 @@ async function play(list, position) {
   if(sourceId){
     byId('status').textContent='Łączenie ze źródłem audio…';
     try {
-      const result=await (await fetch('/resolve?id='+encodeURIComponent(sourceId))).json();
+      const reuse = prepared?.id === sourceId && Date.now() - prepared.started < streamLifetime;
+      const warm = reuse ? await prepared.result : null;
       if(version!==playVersion)return;
-      if(!result.ready)throw Error();
+      const result = warm || await resolveStream(sourceId);
+      if(version!==playVersion)return;
+      if (warm) {
+        audio.onerror = () => {
+          if (version === playVersion && audio.error && audio.currentTime === 0) {
+            upcoming = null;
+            play(list, position);
+          }
+        };
+      }
       if(!song.image && result.image){song.image=result.image;paintNow(song);rememberArt(song);}
       stream=result.hls || '/listen?id='+encodeURIComponent(sourceId);
     } catch { if(version===playVersion)byId('status').textContent='Źródło nie udostępniło audio. Spróbuj innego wyniku.';return; }
@@ -36,7 +71,7 @@ async function play(list, position) {
       if (!file) throw Error();
       if(localUrl) URL.revokeObjectURL(localUrl);
       localUrl = URL.createObjectURL(file);
-    } catch { byId('status').textContent='Plik jest niedostępny.'; return; }
+    } catch { if(version===playVersion)byId('status').textContent='Plik jest niedostępny.'; return; }
   }
   audio.src = stream || localUrl;
   byId('bigPlay').disabled=byId('toggle').disabled=false;
@@ -314,6 +349,7 @@ function drawCover(img,song){
     request.then(image=>{if(image.startsWith('https://') && img.dataset.track===song.soundcloud){song.image=image;img.src=image;}});
   }
 }
+byId('cover').addEventListener('load', () => { byId('ambientArt').src = byId('cover').currentSrc; });
 function paintNow(song){
   for(const id of ['cover','miniArt','islandArt'])drawCover(byId(id),song);
   byId('island').hidden=false;byId('islandName').textContent=song.name;
