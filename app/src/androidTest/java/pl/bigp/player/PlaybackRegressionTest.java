@@ -51,13 +51,38 @@ public class PlaybackRegressionTest {
         try(OutputStream out=context.getContentResolver().openOutputStream(uri)){out.write(b.array());}
         return uri;
     }
+    private MainActivity openPlayer() throws Exception {
+        MainActivity activity=(MainActivity)test.startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        java.lang.reflect.Field field=MainActivity.class.getDeclaredField("view");
+        field.setAccessible(true);view=(WebView)field.get(activity);
+        waitFor("typeof window.nativeUpdate==='function'");
+        return activity;
+    }
+    @Test public void fallsBackAndDecodesWhenNativeSourceFails() throws Exception {
+        Uri uri=tone();
+        MainActivity activity=openPlayer();
+        try(java.io.InputStream in=context.getContentResolver().openInputStream(uri);
+            java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+            byte[] buf=new byte[8192];int count;
+            while((count=in.read(buf))!=-1)out.write(buf,0,count);
+            String base64=android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);
+            js("const fixtureBytes=Uint8Array.from(atob("+JSONObject.quote(base64)+"),c=>c.charCodeAt(0));"
+                +"const fixtureUrl=URL.createObjectURL(new Blob([fixtureBytes],{type:'audio/wav'}));"
+                +"const originalFetch=window.fetch;window.fetch=(url,...args)=>String(url).startsWith('/resolve?')"
+                +"?Promise.resolve({json:async()=>({ready:true,hls:fixtureUrl})}):originalFetch(url,...args);"
+                +"renderSongs([{name:'Fallback',artist:'Test',image:'mark.svg',soundcloud:'invalid-fixture'}]);"
+                +"document.querySelector('#results .songline button').click()");
+            waitFor("webQueue && !nativeToken && !audio.paused && audio.currentTime>1.8");
+        }finally{
+            js("audio.pause()");
+            test.runOnMainSync(activity::finish);
+            context.getContentResolver().delete(uri,null,null);
+        }
+    }
     @Test public void playsAudioAndAdvancesWhileActivityIsInBackground() throws Exception {
         Uri uri=tone();
-        MainActivity activity=(MainActivity)test.startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        MainActivity activity=openPlayer();
         try{
-            java.lang.reflect.Field field=MainActivity.class.getDeclaredField("view");
-            field.setAccessible(true);view=(WebView)field.get(activity);
-            waitFor("typeof window.nativeUpdate==='function'");
             js("renderSongs(['Pierwszy','Drugi'].map(name=>({name,artist:'Test',documentUri:"+JSONObject.quote(uri.toString())+"})));document.querySelector('#results .songline button').click()");
             waitFor("nativeState.playing===true && nativeState.duration>=5900");
             java.lang.reflect.Field serviceField=MainActivity.class.getDeclaredField("nativePlayer");
