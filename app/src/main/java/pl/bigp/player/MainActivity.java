@@ -196,6 +196,9 @@ public class MainActivity extends Activity {
             new android.app.NotificationChannel("playback","Odtwarzanie",android.app.NotificationManager.IMPORTANCE_LOW));
         session=new android.media.session.MediaSession(this,"Lunora");
         session.setCallback(new android.media.session.MediaSession.Callback(){
+            @Override public void onSeekTo(long ms){
+                view.evaluateJavascript("window.seekFromSystem("+Math.max(0L,ms)+")",null);
+            }
             @Override public void onPlay(){view.evaluateJavascript("audio.play().catch(()=>{})",null);}
             @Override public void onPause(){view.evaluateJavascript("audio.pause()",null);}
             @Override public void onSkipToNext(){view.evaluateJavascript("byId('next').click()",null);}
@@ -209,6 +212,48 @@ public class MainActivity extends Activity {
                 });
     }
 
+    private final java.util.concurrent.ExecutorService artworkWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private String artSource="";
+    private android.graphics.Bitmap mediaArt;
+    private static android.graphics.Bitmap readArt(String src) throws Exception {
+        byte[] bytes;
+        if(src.startsWith("data:image/")){
+            int comma=src.indexOf(',');
+            if(comma<0 || src.length()>800000)return null;
+            bytes=android.util.Base64.decode(src.substring(comma+1),android.util.Base64.DEFAULT);
+        } else {
+            java.net.URL url=new java.net.URL(src);
+            if(!"https".equals(url.getProtocol()))return null;
+            java.net.HttpURLConnection conn=(java.net.HttpURLConnection)url.openConnection();
+            conn.setConnectTimeout(4000);conn.setReadTimeout(5000);
+            try(java.io.InputStream in=conn.getInputStream();java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+                byte[] buf=new byte[8192];int n;
+                while((n=in.read(buf))!=-1){if(out.size()+n>4000000)return null;out.write(buf,0,n);}
+                bytes=out.toByteArray();
+            }finally{conn.disconnect();}
+        }
+        android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();
+        options.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
+        options.inSampleSize=1;while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>512)options.inSampleSize*=2;
+        options.inJustDecodeBounds=false;
+        return android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
+    }
+    private void updateArt(String src){
+        if(src.equals(artSource))return;
+        artSource=src;mediaArt=null;
+        if(src.isEmpty())return;
+        artworkWorker.execute(()->{
+            try{
+                android.graphics.Bitmap bitmap=readArt(src);
+                runOnUiThread(()->{
+                    if(bitmap!=null && src.equals(artSource) && !isDestroyed() && !isFinishing()){
+                        mediaArt=bitmap;
+                        view.evaluateJavascript("publishMedia()",null);
+                    }
+                });
+            }catch(Exception ignored){}
+        });
+    }
     private void publish(org.json.JSONObject song){
         if(!song.optBoolean("active")){notifications.cancel(19);session.setActive(false);return;}
         String title=song.optString("name"),artist=song.optString("artist");
@@ -217,7 +262,15 @@ public class MainActivity extends Activity {
             android.media.session.PlaybackState.ACTION_PLAY | android.media.session.PlaybackState.ACTION_PAUSE;
         if(song.optBoolean("next"))actions|=android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT;
         if(song.optBoolean("prev"))actions|=android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS;
-        session.setMetadata(new android.media.MediaMetadata.Builder()
+        if(song.optBoolean("seekable"))actions|=android.media.session.PlaybackState.ACTION_SEEK_TO;
+        updateArt(song.optString("art"));
+        android.media.MediaMetadata.Builder meta=new android.media.MediaMetadata.Builder();
+        if(mediaArt!=null){
+            meta.putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART,mediaArt);
+            meta.putBitmap(android.media.MediaMetadata.METADATA_KEY_ART,mediaArt);
+            meta.putBitmap(android.media.MediaMetadata.METADATA_KEY_DISPLAY_ICON,mediaArt);
+        }
+        session.setMetadata(meta
             .putString(android.media.MediaMetadata.METADATA_KEY_TITLE,title)
             .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST,artist)
             .putLong(android.media.MediaMetadata.METADATA_KEY_DURATION,song.optLong("duration")).build());
@@ -228,6 +281,7 @@ public class MainActivity extends Activity {
         android.app.Notification.Builder note=android.os.Build.VERSION.SDK_INT>=26?
             new android.app.Notification.Builder(this,"playback"):new android.app.Notification.Builder(this);
         Intent open=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if(mediaArt!=null)note.setLargeIcon(mediaArt);
         note.setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(title).setContentText(artist)
             .setContentIntent(android.app.PendingIntent.getActivity(this,0,open,android.app.PendingIntent.FLAG_IMMUTABLE))
             .setShowWhen(false).setOnlyAlertOnce(true).setOngoing(playing)
@@ -241,6 +295,7 @@ public class MainActivity extends Activity {
         });
     }
     @Override protected void onDestroy(){
+        artworkWorker.shutdownNow();
         if(session!=null){session.release();notifications.cancel(19);}
         super.onDestroy();
     }
