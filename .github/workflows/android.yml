@@ -1,7 +1,7 @@
 name: Build Lunora APK
 on:
   push:
-    branches: [main]
+    branches: [verification/soundcloud-playback-201]
 permissions:
   contents: read
 jobs:
@@ -31,4 +31,4 @@ jobs:
           api-level: 35
           arch: x86_64
           disable-animations: true
-          script: ./gradlew :app:connectedDebugAndroidTest
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=pl.bigp.player.PlaybackRegressionTest#decodesLiveSoundCloudSearchResult

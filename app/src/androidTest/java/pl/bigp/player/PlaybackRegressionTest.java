@@ -58,6 +58,33 @@ public class PlaybackRegressionTest {
         waitFor("typeof window.nativeUpdate==='function'");
         return activity;
     }
+    @Test public void decodesLiveSoundCloudSearchResult() throws Exception {
+        MainActivity activity=openPlayer();
+        try{
+            js("load('Professor Kliq')");
+            waitFor("document.querySelectorAll('#results .songline button').length>0");
+            js("document.querySelector('#results .songline button').click()");
+            java.lang.reflect.Field field=MainActivity.class.getDeclaredField("nativePlayer");
+            field.setAccessible(true);
+            long end=SystemClock.elapsedRealtime()+90000;
+            JSONObject state=new JSONObject();
+            while(SystemClock.elapsedRealtime()<end){
+                PlaybackService service=(PlaybackService)field.get(activity);
+                if(service!=null){
+                    CompletableFuture<JSONObject> result=new CompletableFuture<>();
+                    test.runOnMainSync(()->result.complete(service.snapshot()));
+                    state=result.get();
+                    if(state.optBoolean("playing") && state.optLong("ms")>=2200)return;
+                }
+                if("true".equals(js("!audio.paused && audio.currentTime>=2.2")))return;
+                SystemClock.sleep(300);
+            }
+            fail("Live track failed. Native="+state+"; UI="+js("byId('status').textContent"));
+        }finally{
+            js("audio.pause();nativeCommand('stop')");
+            test.runOnMainSync(activity::finish);
+        }
+    }
     @Test public void fallsBackAndDecodesWhenNativeSourceFails() throws Exception {
         Uri uri=tone();
         MainActivity activity=openPlayer();
