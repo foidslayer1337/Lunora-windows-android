@@ -70,6 +70,7 @@ public class MainActivity extends Activity {
             }
         });
         setupMedia();
+        bindService(new Intent(this, PlaybackService.class), connection, BIND_AUTO_CREATE);
         android.widget.FrameLayout content = new android.widget.FrameLayout(this);
         content.setBackgroundColor(android.graphics.Color.rgb(16, 21, 34));
         content.setFitsSystemWindows(true);
@@ -79,21 +80,26 @@ public class MainActivity extends Activity {
     }
     private WebResourceResponse resolve(String id) {
         try {
+            org.json.JSONObject info = resolveInfo(this,id);
+            boolean sc=id.startsWith("sc:");
+            if(sc && info.optString("protocol").startsWith("m3u8"))
+                return json(new org.json.JSONObject().put("ready",true).put("hls",info.getString("url")).put("image",artwork(info)).toString());
+            streams.put(id,info);
+            return json(new org.json.JSONObject().put("ready",true).put("image",artwork(info)).toString());
+        } catch(Exception e) { return json("{\"ready\":false}"); }
+    }
+    static org.json.JSONObject resolveInfo(android.content.Context context,String id) throws Exception {
             boolean sc = id != null && id.matches("sc:[0-9]{1,16}");
             if (!sc && (id == null || !id.matches("[A-Za-z0-9_-]{11}"))) throw new IllegalArgumentException();
             com.yausername.youtubedl_android.YoutubeDL engine = com.yausername.youtubedl_android.YoutubeDL.getInstance();
-            engine.init(getApplicationContext());
+            engine.init(context.getApplicationContext());
             com.yausername.youtubedl_android.YoutubeDLRequest command =
                 new com.yausername.youtubedl_android.YoutubeDLRequest(sc ? "https://api.soundcloud.com/tracks/"+id.substring(3) : "https://www.youtube.com/watch?v="+id);
             command.addOption("-f",sc ? "bestaudio[protocol=https]/best[protocol=https]/bestaudio/best" : "bestaudio[protocol=https]");
             command.addOption("--no-playlist"); command.addOption("--dump-single-json");
             org.json.JSONObject info = new org.json.JSONObject(engine.execute(command).getOut());
             if (!info.getString("url").startsWith("https://")) throw new java.io.IOException();
-            if(sc && info.optString("protocol").startsWith("m3u8"))
-                return json(new org.json.JSONObject().put("ready",true).put("hls",info.getString("url")).put("image",artwork(info)).toString());
-            streams.put(id,info);
-            return json(new org.json.JSONObject().put("ready",true).put("image",artwork(info)).toString());
-        } catch(Exception e) { return json("{\"ready\":false}"); }
+            return info;
     }
     private WebResourceResponse listen(String id, WebResourceRequest request) {
         try {
@@ -223,6 +229,25 @@ public class MainActivity extends Activity {
         finally{try{tags.release();}catch(Exception ignored){}}
     }
 
+    private PlaybackService nativePlayer;
+    private org.json.JSONObject pending;
+    private final PlaybackService.Listener observer = () -> {
+        if(nativePlayer!=null && !isDestroyed() && !isFinishing() && view.isShown())
+            view.evaluateJavascript("window.nativeUpdate?.("+nativePlayer.snapshot()+")",null);
+    };
+    private final android.content.ServiceConnection connection=new android.content.ServiceConnection(){
+        public void onServiceConnected(android.content.ComponentName name,android.os.IBinder binder){
+            nativePlayer=((PlaybackService.LocalBinder)binder).service();
+            nativePlayer.listener=observer;
+            if(pending!=null){nativePlayer.command(pending);pending=null;}
+            restoreNative();
+        }
+        public void onServiceDisconnected(android.content.ComponentName name){nativePlayer=null;}
+    };
+    private void restoreNative(){
+        if(nativePlayer!=null)view.evaluateJavascript("window.nativeUpdate?.("+nativePlayer.restore()+")",null);
+    }
+    @Override protected void onResume(){super.onResume();if(nativePlayer!=null)observer.changed();}
     private void setupMedia(){
         notifications=(android.app.NotificationManager)getSystemService(NOTIFICATION_SERVICE);
         if(android.os.Build.VERSION.SDK_INT>=26) notifications.createNotificationChannel(
@@ -241,14 +266,22 @@ public class MainActivity extends Activity {
             androidx.webkit.WebViewCompat.addWebMessageListener(view,"LunoraMedia",
                 java.util.Collections.singleton("https://appassets.androidplatform.net"),(v,message,origin,main,reply)->{
                     if(!main || isFinishing() || isDestroyed())return;
-                    try{publish(new org.json.JSONObject(message.getData()));}catch(Exception ignored){}
+                    try{
+                        org.json.JSONObject data=new org.json.JSONObject(message.getData());
+                        if(data.has("command")){
+                            if("queue".equals(data.optString("command"))){session.setActive(false);notifications.cancel(19);}
+                            if(nativePlayer!=null && "restore".equals(data.optString("command"))) restoreNative();
+                            else if(nativePlayer!=null)nativePlayer.command(data);
+                            else if("queue".equals(data.optString("command")))pending=data;
+                        }else publish(data);
+                    }catch(Exception ignored){}
                 });
     }
 
     private final java.util.concurrent.ExecutorService artworkWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private String artSource="";
     private android.graphics.Bitmap mediaArt;
-    private static android.graphics.Bitmap readArt(String src) throws Exception {
+    static android.graphics.Bitmap readArt(String src) throws Exception {
         byte[] bytes;
         if(src.startsWith("data:image/")){
             int comma=src.indexOf(',');
@@ -328,6 +361,8 @@ public class MainActivity extends Activity {
         });
     }
     @Override protected void onDestroy(){
+        if(nativePlayer!=null)nativePlayer.listener=null;
+        unbindService(connection);
         artworkWorker.shutdownNow();
         if(session!=null){session.release();notifications.cancel(19);}
         super.onDestroy();
@@ -341,6 +376,10 @@ public class MainActivity extends Activity {
         if (request == 1 && selection != null) {
             selectedFile = result == RESULT_OK && data != null ? data.getData() : null;
             selectedArtKey = selectedFile == null ? "" : java.util.UUID.randomUUID().toString();
+            if(selectedFile!=null){
+                try{getContentResolver().takePersistableUriPermission(selectedFile,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException ignored){}
+            }
+            view.evaluateJavascript("window.pickedDocumentUri="+org.json.JSONObject.quote(selectedFile==null?"":selectedFile.toString()),null);
             view.evaluateJavascript("window.localArtKey="+org.json.JSONObject.quote(selectedArtKey),null);
             selection.onReceiveValue(result == RESULT_OK && data != null && data.getData() != null
                 ? new Uri[]{data.getData()} : null);
