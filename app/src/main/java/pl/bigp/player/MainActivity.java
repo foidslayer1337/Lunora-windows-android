@@ -25,8 +25,9 @@ public class MainActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if ("https".equals(uri.getScheme()) && "appassets.androidplatform.net".equals(uri.getHost())
-                        && "/catalog".equals(uri.getPath())) return searchVideos(uri.getQueryParameter("q"));
+                        && "/catalog".equals(uri.getPath())) return searchMusic(uri.getQueryParameter("q"));
                 if ("https".equals(uri.getScheme()) && "appassets.androidplatform.net".equals(uri.getHost())) {
+                    if ("/spotify".equals(uri.getPath())) return spotify(uri.getQueryParameter("id"));
                     if ("/resolve".equals(uri.getPath())) return resolve(uri.getQueryParameter("id"));
                     if ("/listen".equals(uri.getPath())) return listen(uri.getQueryParameter("id"),request);
                 }
@@ -66,15 +67,18 @@ public class MainActivity extends Activity {
     }
     private WebResourceResponse resolve(String id) {
         try {
-            if (id == null || !id.matches("[A-Za-z0-9_-]{11}")) throw new IllegalArgumentException();
+            boolean sc = id != null && id.matches("sc:[0-9]{1,16}");
+            if (!sc && (id == null || !id.matches("[A-Za-z0-9_-]{11}"))) throw new IllegalArgumentException();
             com.yausername.youtubedl_android.YoutubeDL engine = com.yausername.youtubedl_android.YoutubeDL.getInstance();
             engine.init(getApplicationContext());
             com.yausername.youtubedl_android.YoutubeDLRequest command =
-                new com.yausername.youtubedl_android.YoutubeDLRequest("https://www.youtube.com/watch?v="+id);
-            command.addOption("-f","bestaudio[protocol=https]");
+                new com.yausername.youtubedl_android.YoutubeDLRequest(sc ? "https://api.soundcloud.com/tracks/"+id.substring(3) : "https://www.youtube.com/watch?v="+id);
+            command.addOption("-f",sc ? "bestaudio[protocol=https]/best[protocol=https]/bestaudio/best" : "bestaudio[protocol=https]");
             command.addOption("--no-playlist"); command.addOption("--dump-single-json");
             org.json.JSONObject info = new org.json.JSONObject(engine.execute(command).getOut());
             if (!info.getString("url").startsWith("https://")) throw new java.io.IOException();
+            if(sc && info.optString("protocol").startsWith("m3u8"))
+                return json(new org.json.JSONObject().put("ready",true).put("hls",info.getString("url")).toString());
             streams.put(id,info);
             return json("{\"ready\":true}");
         } catch(Exception e) { return json("{\"ready\":false}"); }
@@ -102,62 +106,41 @@ public class MainActivity extends Activity {
                 });
         } catch(Exception e) { return new WebResourceResponse("text/plain","UTF-8",503,"Unavailable",null,null); }
     }
-    private WebResourceResponse searchVideos(String query) {
-        java.net.HttpURLConnection connection = null;
+    private WebResourceResponse spotify(String id) {
+        if(id==null || !id.matches("[A-Za-z0-9]{22}")) return json("{}");
+        java.net.HttpURLConnection connection=null;
         try {
-            if (query == null || query.length() > 200) throw new java.io.IOException();
-            String url = "https://www.youtube.com/results?hl=en&search_query=" +
-                    java.net.URLEncoder.encode(query, "UTF-8");
-            connection = (java.net.HttpURLConnection)new java.net.URL(url).openConnection();
-            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36");
-            connection.setConnectTimeout(8000);
-            connection.setReadTimeout(10000);
-            StringBuilder page = new StringBuilder();
-            try (java.io.Reader reader = new java.io.InputStreamReader(connection.getInputStream(), "UTF-8")) {
-                char[] buffer = new char[8192];
-                int n;
-                while ((n = reader.read(buffer)) != -1 && page.length() < 5000000) page.append(buffer, 0, n);
+            connection=(java.net.HttpURLConnection)new java.net.URL("https://open.spotify.com/oembed?url=https://open.spotify.com/track/"+id).openConnection();
+            connection.setConnectTimeout(6000);connection.setReadTimeout(8000);
+            try(java.util.Scanner reader=new java.util.Scanner(connection.getInputStream(),"UTF-8")){
+                return json(reader.useDelimiter("\\A").next());
             }
-            String marker = "var ytInitialData = ";
-            int start = page.indexOf(marker);
-            if (start < 0) throw new java.io.IOException();
-            Object data = new org.json.JSONTokener(page.substring(start + marker.length())).nextValue();
-            org.json.JSONArray songs = new org.json.JSONArray();
-            collectVideos(data, songs);
-            return json(songs.toString());
-        } catch (Exception e) {
-            return json("{\"unavailable\":true}");
-        } finally { if (connection != null) connection.disconnect(); }
+        } catch(Exception error){return json("{}");}
+        finally{if(connection!=null)connection.disconnect();}
+    }
+    private WebResourceResponse searchMusic(String query) {
+        try {
+            if(query==null || query.trim().isEmpty() || query.length()>200) return json("[]");
+            com.yausername.youtubedl_android.YoutubeDL engine=com.yausername.youtubedl_android.YoutubeDL.getInstance();
+            engine.init(getApplicationContext());
+            com.yausername.youtubedl_android.YoutubeDLRequest command=new com.yausername.youtubedl_android.YoutubeDLRequest("scsearch12:"+query);
+            command.addOption("--flat-playlist");command.addOption("--dump-single-json");command.addOption("--socket-timeout","10");
+            org.json.JSONArray entries=new org.json.JSONObject(engine.execute(command).getOut()).getJSONArray("entries");
+            org.json.JSONArray result=new org.json.JSONArray();
+            for(int i=0;i<entries.length();i++){
+                org.json.JSONObject song=entries.optJSONObject(i);
+                if(song==null || !song.optString("id").matches("[0-9]{1,16}"))continue;
+                result.put(new org.json.JSONObject().put("soundcloud","sc:"+song.getString("id"))
+                    .put("name",song.optString("title")).put("artist",song.optString("uploader","SoundCloud"))
+                    .put("image",song.optString("thumbnail","")));
+            }
+            return json(result.toString());
+        } catch(Exception error){return json("{\"unavailable\":true}");}
     }
     private WebResourceResponse json(String value) {
         return new WebResourceResponse("application/json", "UTF-8",
                 new java.io.ByteArrayInputStream(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
-    private void collectVideos(Object value, org.json.JSONArray songs) throws org.json.JSONException {
-        if (songs.length() >= 20) return;
-        if (value instanceof org.json.JSONObject) {
-            org.json.JSONObject object = (org.json.JSONObject)value;
-            org.json.JSONObject video = object.optJSONObject("videoRenderer");
-            if (video != null) {
-                String id = video.optString("videoId");
-                if (id.matches("[A-Za-z0-9_-]{11}")) songs.put(new org.json.JSONObject()
-                    .put("video", id).put("name", firstRun(video, "title")).put("artist", firstRun(video,"ownerText")));
-                return;
-            }
-            java.util.Iterator<String> keys = object.keys();
-            while(keys.hasNext()) collectVideos(object.opt(keys.next()), songs);
-        } else if (value instanceof org.json.JSONArray) {
-            org.json.JSONArray array = (org.json.JSONArray)value;
-            for(int i=0;i<array.length();i++) collectVideos(array.opt(i), songs);
-        }
-    }
-    private String firstRun(org.json.JSONObject obj, String key) {
-        org.json.JSONObject field = obj.optJSONObject(key);
-        if(field == null) return "";
-        org.json.JSONArray runs = field.optJSONArray("runs");
-        return runs == null || runs.optJSONObject(0) == null ? field.optString("simpleText") : runs.optJSONObject(0).optString("text");
-    }
-
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == 1 && selection != null) {
