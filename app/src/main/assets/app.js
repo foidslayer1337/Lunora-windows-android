@@ -15,7 +15,7 @@ async function play(list, position) {
   audio.pause();
   audio.removeAttribute('src');audio.load();
   byId('now').textContent=song.name;
-  byId('toggle').disabled=true;
+  byId('bigPlay').disabled=byId('toggle').disabled=true;
   paintNow(song);
   let stream=song.src;
   const sourceId=song.soundcloud || song.video;
@@ -39,7 +39,7 @@ async function play(list, position) {
     } catch { byId('status').textContent='Plik jest niedostępny.'; return; }
   }
   audio.src = stream || localUrl;
-  byId('toggle').disabled=false;
+  byId('bigPlay').disabled=byId('toggle').disabled=false;
   if (eqContext) eqContext.resume().catch(()=>{});
   if (localUrl && localUrl !== audio.src) { URL.revokeObjectURL(localUrl); localUrl = null; }
   byId('status').textContent = '';
@@ -99,7 +99,7 @@ function renderSongs(songs, playlist) {
       line.append(more);byId(playlist?'tracks':'results').append(line);
     });
 }
-document.querySelector('form').onsubmit = e => { e.preventDefault(); load(byId('query').value.trim()); };
+document.querySelector('.searchbox').onsubmit = e => { e.preventDefault(); load(byId('query').value.trim()); };
 load('');
 
 let playlists = JSON.parse(localStorage.getItem('playlists') || '[]');
@@ -273,7 +273,7 @@ function trackOptions(song,playlist,i){
 }
 function nameSheet(title,value,save){
   const sheet=byId('sheet'),options=byId('options'),input=document.createElement('input'),ok=document.createElement('button');
-  byId('sheetTitle').textContent=title;input.value=value;input.placeholder='Nazwa playlisty';input.maxLength=60;
+  byId('sheetTitle').textContent=title;input.value=value;input.placeholder=title;input.setAttribute('aria-label',title);input.maxLength=60;
   ok.type='button';ok.textContent='Zapisz';
   ok.onclick=()=>{if(input.value.trim()){save(input.value.trim());sheet.close();}};
   input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();ok.click();}};
