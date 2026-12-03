@@ -25,7 +25,21 @@ audio.addEventListener('timeupdate', () => {
   if (audio.duration - audio.currentTime < 30) prepareNext();
 });
 
-async function play(list, position) {
+let queuePlaylist = null;
+function updateQueueButtons() {
+  byId('prev').disabled = index <= 0;
+  byId('next').disabled = index + 1 >= queue.length;
+}
+function highlightTrack() {
+  const song = queue[index];
+  const selected = activeList && queuePlaylist === activeList ? activeList.tracks.indexOf(song) : -1;
+  Array.from(byId('tracks').children).forEach((line, i) => {
+    line.classList.toggle('currentTrack', i === selected);
+    if (i === selected) line.firstChild.setAttribute('aria-current','true');
+    else line.firstChild.removeAttribute('aria-current');
+  });
+}
+async function play(list, position, playlist = list === queue ? queuePlaylist : null) {
   const song = list[position];
   if (!song) return;
   const version = ++playVersion;
@@ -33,13 +47,16 @@ async function play(list, position) {
   upcoming = null;
   audio.onerror = null;
   queue = list.slice(); index = position;
-  byId('prev').disabled = index === 0;
-  byId('next').disabled = index + 1 >= queue.length;
+  queuePlaylist = playlist;
+  updateQueueButtons();
+  highlightTrack();
   byId('title').textContent = song.name;
   byId('artist').textContent = song.artist;
   audio.pause();
   audio.removeAttribute('src');audio.load();
-  byId('now').textContent=song.name;
+  byId('miniTitle').textContent=song.name;
+  byId('miniArtist').textContent=song.artist || '';
+  byId('miniArtist').hidden=!song.artist;
   byId('bigPlay').disabled=byId('toggle').disabled=true;
   paintNow(song);
   let stream=song.src;
@@ -56,7 +73,7 @@ async function play(list, position) {
         audio.onerror = () => {
           if (version === playVersion && audio.error && audio.currentTime === 0) {
             upcoming = null;
-            play(list, position);
+            play(queue, index, playlist);
           }
         };
       }
@@ -126,7 +143,11 @@ function renderSongs(songs, playlist) {
       const label = document.createElement('span'), name = document.createElement('strong'), artist = document.createElement('small');
       name.textContent = song.name; artist.textContent = song.artist;
       label.append(name, artist); row.append(art, label);
-      row.onclick = () => play(songs, i);
+      row.onclick = () => {
+        if (playlist?.shuffle) {
+          play([song, ...shuffled(songs.filter((_, n) => n !== i))], 0, playlist);
+        } else play(songs, i, playlist);
+      };
       const line=document.createElement('div');line.className='songline';line.append(row);
       const more=document.createElement('button');more.className='more';more.textContent='•••';
       more.setAttribute('aria-label','Opcje: '+song.name);
@@ -158,6 +179,8 @@ function openList(){
   byId('playlistTitle').textContent=activeList.name;
   byId('libraryStatus').textContent=activeList.tracks.length?'':'Playlista jest pusta.';
   renderSongs(activeList.tracks,activeList);
+  highlightTrack();
+  byId('shuffle').setAttribute('aria-checked', String(!!activeList.shuffle));
   byId('shuffle').disabled=!activeList.tracks.length;
   const missing=activeList.missing||[];
   byId('misses').hidden=!missing.length;
@@ -450,7 +473,25 @@ function shuffled(tracks){
   for(let i=result.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[result[i],result[j]]=[result[j],result[i]];}
   return result;
 }
-byId('shuffle').onclick=()=>{if(activeList?.tracks.length)play(shuffled(activeList.tracks),0);};
+byId('shuffle').onclick = () => {
+  if (!activeList?.tracks.length) return;
+  activeList.shuffle = !activeList.shuffle;
+  persist();
+  byId('shuffle').setAttribute('aria-checked', String(activeList.shuffle));
+  if (queuePlaylist !== activeList) return;
+  const song = queue[index];
+  if (activeList.shuffle) {
+    queue = [...queue.slice(0, index + 1), ...shuffled(queue.slice(index + 1))];
+  } else {
+    const position = activeList.tracks.indexOf(song);
+    if (position < 0) return;
+    queue = activeList.tracks.slice();
+    index = position;
+  }
+  updateQueueButtons();
+  prepareNext();
+  publishMedia();
+};
 function tokens(value){return (value||'').normalize('NFKD').toLowerCase().replace(/\p{M}/gu,'').match(/[\p{L}\p{N}]+/gu)||[];}
 function matchTrack(t,results){
   const title=tokens(t.name),artist=tokens(t.artist.split(/[,;·]/)[0]);
@@ -500,3 +541,45 @@ async function importPlaylist(id){
   }catch(e){label.textContent=e.message||'Nie udało się zaimportować playlisty.';}
   finally{importing=false;stop.hidden=true;if(list){activeList=list;openList();showPage('libraryPage');}}
 }
+
+// Keep horizontal track gestures inside the mini player; taps still open the player.
+const mini = document.querySelector('.mini');
+let swipe = null;
+let blockMiniTap = false;
+mini.addEventListener('pointerdown', e => {
+  if (!e.isPrimary || e.button !== 0 || e.target.closest('#toggle') || index < 0) return;
+  blockMiniTap = false;
+  swipe = {id:e.pointerId, x:e.clientX, y:e.clientY, version:playVersion, moving:false};
+});
+mini.addEventListener('pointermove', e => {
+  if (!swipe || swipe.id !== e.pointerId) return;
+  const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+  if (!swipe.moving) {
+    if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) { swipe = null; return; }
+    if (Math.abs(dx) < 8) return;
+    mini.setPointerCapture(e.pointerId);
+    swipe.moving = true;
+    mini.classList.add('swiping');
+  }
+  byId('now').style.transform = 'translateX('+Math.max(-36,Math.min(36,dx/3))+'px)';
+});
+function endMiniSwipe(e) {
+  if (e.type === 'lostpointercapture' && e.target !== mini) return;
+  if (!swipe || swipe.id !== e.pointerId) return;
+  const gesture = swipe;
+  swipe = null;
+  if (!gesture.moving) return;
+  blockMiniTap = true;
+  mini.classList.remove('swiping');
+  byId('now').style.removeProperty('transform');
+  const dx = e.clientX - gesture.x;
+  if (e.type === 'pointerup' && gesture.version === playVersion && Math.abs(dx) >= 42) {
+    play(queue, index + (dx < 0 ? 1 : -1));
+  }
+}
+for (const type of ['pointerup','pointercancel','lostpointercapture']) mini.addEventListener(type,endMiniSwipe);
+mini.addEventListener('click', e => {
+  if (blockMiniTap && e.detail && !e.target.closest('#toggle')) {
+    e.preventDefault(); e.stopImmediatePropagation(); blockMiniTap = false;
+  }
+},true);

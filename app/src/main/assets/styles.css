@@ -37,7 +37,7 @@ input::placeholder {color:#bfc9d5;opacity:1}
 .searchbox,#create,.importBox form {display:flex;align-items:center;gap:6px}
 .searchbox,#create {padding:5px;margin:9px 0 16px}
 .searchbox input[type=search],#create input {border:0;background:transparent}
-.searchbox button,#shuffle,#bigPlay,#create button {background:linear-gradient(132deg,#defde9,#9dd8d8);color:#163736}
+.searchbox button,#bigPlay,#create button {background:linear-gradient(132deg,#defde9,#9dd8d8);color:#163736}
 #shelf>.local {position:relative;display:inline-flex;align-items:center;overflow:hidden;padding:12px 18px}
 .local input {position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
 .local:focus-within {outline:2px solid var(--mint)}
@@ -147,3 +147,22 @@ nav#tabs.dragging[data-gesture]::before {transform:translateX(var(--finger,0%)) 
 #tabs.dragging button.underFinger {color:white}
 #tabs button:active {transform:none;background:transparent}
 @media (prefers-reduced-motion:reduce) {nav#tabs.dragging[data-gesture]::before {transform:translateX(var(--finger,0%))}}
+
+#shuffle {display:inline-flex;align-items:center;gap:10px}
+#shuffle span {display:flex;align-items:center;width:34px;height:20px;padding:3px;border-radius:20px;background:#546071}
+#shuffle span::before {content:"";width:14px;height:14px;border-radius:50%;background:white;transition:transform .18s}
+#shuffle[aria-checked=true] span {background:#387d67}
+#shuffle[aria-checked=true] span::before {transform:translateX(14px)}
+.currentTrack {background:linear-gradient(100deg,#9bf2cc28,#9bf2cc06);border-radius:14px;box-shadow:inset 2px 0 #9de8cb}
+.currentTrack strong {color:var(--mint)}
+.mini {touch-action:pan-y;user-select:none;overflow:hidden}
+#now {min-width:0;transition:transform .17s ease-out}
+#now strong,#now small {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#now small {font-size:12px}
+.mini.swiping #now {transition:none}
+.meter {display:none;align-items:center;gap:2px;height:16px;margin:0 6px;pointer-events:none}
+.playing .meter {display:flex}
+.meter i {width:3px;height:12px;border-radius:2px;background:var(--mint);animation:pulseBar .72s ease-in-out infinite alternate}
+.meter i:nth-child(2) {height:16px;animation-delay:-.4s}
+.meter i:last-child {height:9px;animation-delay:-.2s}
+@keyframes pulseBar {to{transform:scaleY(.35)}}
