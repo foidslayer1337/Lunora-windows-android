@@ -31,4 +31,4 @@ jobs:
           api-level: 35
           arch: x86_64
           disable-animations: true
-          script: ./gradlew :app:connectedDebugAndroidTest
+          script: ./gradlew :app:connectedDebugAndroidTest || { find app/build/outputs/androidTest-results -name 'TEST-*.xml' -exec cat {} +; exit 1; }

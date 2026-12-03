@@ -56,7 +56,6 @@ public class PlaybackRegressionTest {
         MainActivity activity=(MainActivity)test.startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         java.lang.reflect.Field field=MainActivity.class.getDeclaredField("view");
         field.setAccessible(true);view=(WebView)field.get(activity);
-        waitFor("typeof window.nativeUpdate==='function'");
         return activity;
     }
     @Test public void fallsBackAndDecodesWhenNativeSourceFails() throws Exception {
@@ -64,6 +63,7 @@ public class PlaybackRegressionTest {
         MainActivity activity=openPlayer();
         try(java.io.InputStream in=context.getContentResolver().openInputStream(uri);
             java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+            waitFor("typeof window.nativeUpdate==='function'");
             byte[] buf=new byte[8192];int count;
             while((count=in.read(buf))!=-1)out.write(buf,0,count);
             String base64=android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);
@@ -86,9 +86,23 @@ public class PlaybackRegressionTest {
         java.lang.reflect.Field serviceField=MainActivity.class.getDeclaredField("nativePlayer");
         serviceField.setAccessible(true);
         try{
-            js("renderSongs(['Pierwszy','Drugi'].map(name=>({name,artist:'Test',documentUri:"+JSONObject.quote(uri.toString())+"})));document.querySelector('#results .songline button').click()");
-            waitFor("nativeState.playing===true && nativeState.duration>=5900");
-            PlaybackService service=(PlaybackService)serviceField.get(activity);
+            String start="if(typeof window.nativeUpdate==='function' && !window.fixtureStarted){"
+                +"window.fixtureStarted=true;renderSongs(['Pierwszy','Drugi'].map(name=>({name,artist:'Test',documentUri:"
+                +JSONObject.quote(uri.toString())+"})));document.querySelector('#results .songline button').click()}";
+            PlaybackService playingService=null;
+            long deadline=SystemClock.elapsedRealtime()+35000;
+            while(SystemClock.elapsedRealtime()<deadline){
+                test.runOnMainSync(()->view.evaluateJavascript(start,null));
+                PlaybackService candidate=(PlaybackService)serviceField.get(activity);
+                if(candidate!=null){
+                    java.util.concurrent.atomic.AtomicReference<JSONObject> sampled=new java.util.concurrent.atomic.AtomicReference<>();
+                    test.runOnMainSync(()->sampled.set(candidate.snapshot()));
+                    if(sampled.get().optBoolean("playing") && sampled.get().optLong("ms")>150){playingService=candidate;break;}
+                }
+                SystemClock.sleep(150);
+            }
+            assertNotNull("First fixture did not produce advancing native playback",playingService);
+            final PlaybackService service=playingService;
             test.runOnMainSync(()->activity.moveTaskToBack(true));
             long end=SystemClock.elapsedRealtime()+22000;
             JSONObject state=new JSONObject();
