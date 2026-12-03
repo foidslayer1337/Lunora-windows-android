@@ -1,6 +1,3 @@
 # Lunora
 
-Odtwarzacz na Androida z wyszukiwaniem otwartych nagrań Audius i wyborem pliku audio z telefonu. Konto Spotify ani klucze API nie są wymagane. Otwórz katalog projektu w Android Studio, wybierz telefon i kliknij Run. Do katalogu Audius wymagany jest internet.
-
-
-Wyszukiwanie YouTube odczytuje wyniki publicznej strony i używa oficjalnego playera. Dostępność osadzania i reklamy zależą od YouTube. Playlisty i ustawienia EQ zapisują się na urządzeniu. Pliki dodane do playlist mają lokalną kopię.
+Odtwarzacz na Androida z zakładkami Szukaj, Biblioteka i Odtwarzacz. Wyszukuje nagrania na YouTube i Audius. Dla publicznych wyników YouTube próbuje uzyskać strumień audio przy użyciu yt-dlp. Dostępność zależy od nagrania i odpowiedzi serwisu. Obsługuje lokalne pliki, playlisty i trzypasmowy equalizer. Projekt można otworzyć w Android Studio lub pobrać debug APK z GitHub Actions.

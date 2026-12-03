@@ -8,6 +8,7 @@ import android.webkit.*;
 import androidx.webkit.WebViewAssetLoader;
 
 public class MainActivity extends Activity {
+    private final java.util.Map<String,org.json.JSONObject> streams = new java.util.concurrent.ConcurrentHashMap<>();
     private ValueCallback<Uri[]> selection;
     private WebView view;
 
@@ -25,6 +26,10 @@ public class MainActivity extends Activity {
                 Uri uri = request.getUrl();
                 if ("https".equals(uri.getScheme()) && "appassets.androidplatform.net".equals(uri.getHost())
                         && "/catalog".equals(uri.getPath())) return searchVideos(uri.getQueryParameter("q"));
+                if ("https".equals(uri.getScheme()) && "appassets.androidplatform.net".equals(uri.getHost())) {
+                    if ("/resolve".equals(uri.getPath())) return resolve(uri.getQueryParameter("id"));
+                    if ("/listen".equals(uri.getPath())) return listen(uri.getQueryParameter("id"),request);
+                }
                 return loader.shouldInterceptRequest(uri);
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
@@ -59,7 +64,44 @@ public class MainActivity extends Activity {
         setContentView(view);
         view.loadUrl("https://appassets.androidplatform.net/assets/index.html");
     }
-    // Read only the public search page. Playback uses YouTube's embedded player.
+    private WebResourceResponse resolve(String id) {
+        try {
+            if (id == null || !id.matches("[A-Za-z0-9_-]{11}")) throw new IllegalArgumentException();
+            com.yausername.youtubedl_android.YoutubeDL engine = com.yausername.youtubedl_android.YoutubeDL.getInstance();
+            engine.init(getApplicationContext());
+            com.yausername.youtubedl_android.YoutubeDLRequest command =
+                new com.yausername.youtubedl_android.YoutubeDLRequest("https://www.youtube.com/watch?v="+id);
+            command.addOption("-f","bestaudio[protocol=https]");
+            command.addOption("--no-playlist"); command.addOption("--dump-single-json");
+            org.json.JSONObject info = new org.json.JSONObject(engine.execute(command).getOut());
+            if (!info.getString("url").startsWith("https://")) throw new java.io.IOException();
+            streams.put(id,info);
+            return json("{\"ready\":true}");
+        } catch(Exception e) { return json("{\"ready\":false}"); }
+    }
+    private WebResourceResponse listen(String id, WebResourceRequest request) {
+        try {
+            org.json.JSONObject info=streams.get(id);
+            java.net.HttpURLConnection conn=(java.net.HttpURLConnection)new java.net.URL(info.getString("url")).openConnection();
+            conn.setConnectTimeout(10000);conn.setReadTimeout(20000);
+            org.json.JSONObject headers=info.optJSONObject("http_headers");
+            if(headers!=null) {
+                java.util.Iterator<String> keys=headers.keys();
+                while(keys.hasNext()){String k=keys.next();conn.setRequestProperty(k,headers.getString(k));}
+            }
+            String range=request.getRequestHeaders().get("Range");
+            if(range!=null)conn.setRequestProperty("Range",range);
+            int code=conn.getResponseCode();
+            if(code!=200 && code!=206){conn.disconnect();throw new java.io.IOException();}
+            java.util.Map<String,String> response=new java.util.HashMap<>();
+            for(String key:new String[]{"Accept-Ranges","Content-Range","Content-Length"})
+                if(conn.getHeaderField(key)!=null)response.put(key,conn.getHeaderField(key));
+            return new WebResourceResponse(conn.getContentType(),null,code,code==206?"Partial Content":"OK",response,
+                new java.io.FilterInputStream(conn.getInputStream()){
+                    @Override public void close() throws java.io.IOException {try{super.close();}finally{conn.disconnect();}}
+                });
+        } catch(Exception e) { return new WebResourceResponse("text/plain","UTF-8",503,"Unavailable",null,null); }
+    }
     private WebResourceResponse searchVideos(String query) {
         java.net.HttpURLConnection connection = null;
         try {
