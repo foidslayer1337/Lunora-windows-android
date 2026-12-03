@@ -70,7 +70,11 @@ public class MainActivity extends Activity {
             }
         });
         setupMedia();
-        setContentView(view);
+        android.widget.FrameLayout content = new android.widget.FrameLayout(this);
+        content.setBackgroundColor(android.graphics.Color.rgb(16, 21, 34));
+        content.setFitsSystemWindows(true);
+        content.addView(view);
+        setContentView(content);
         view.loadUrl("https://appassets.androidplatform.net/assets/index.html");
     }
     private WebResourceResponse resolve(String id) {

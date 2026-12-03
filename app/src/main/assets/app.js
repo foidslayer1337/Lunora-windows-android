@@ -283,7 +283,61 @@ byId('saveEq').onclick=()=>nameSheet('Zapisz preset','',name=>{
 presetButtons();drawEq();new ResizeObserver(drawEq).observe(graph);
 
 function showPage(id){ for(const tab of document.querySelectorAll('[data-page]')){const active=tab.dataset.page===id;byId(tab.dataset.page).hidden=!active;if(active)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');} window.scrollTo(0,0); }
-for(const tab of document.querySelectorAll('[data-page]'))tab.onclick=()=>{if(tab.dataset.page==='libraryPage'){activeList=null;openList();}showPage(tab.dataset.page);};
+const tabBar = byId('tabs');
+const pageTabs = Array.from(tabBar.querySelectorAll('[data-page]'));
+function activateTab(tab) {
+  if (tab.dataset.page === 'libraryPage') {
+    activeList = null;
+    openList();
+  }
+  showPage(tab.dataset.page);
+}
+for (const tab of pageTabs) tab.onclick = () => activateTab(tab);
+
+let tabGesture = null;
+let suppressTabClick = false;
+function tabPosition(x, bounds) {
+  return Math.max(0, Math.min(pageTabs.length - 1, (x - bounds.left) * pageTabs.length / bounds.width - 0.5));
+}
+tabBar.addEventListener('pointerdown', event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  suppressTabClick = false;
+  tabGesture = {id: event.pointerId, x: event.clientX, y: event.clientY, bounds: tabBar.getBoundingClientRect(), dragging: false};
+});
+tabBar.addEventListener('pointermove', event => {
+  const gesture = tabGesture;
+  if (!gesture || gesture.id !== event.pointerId) return;
+  if (!gesture.dragging) {
+    const dx = Math.abs(event.clientX - gesture.x), dy = Math.abs(event.clientY - gesture.y);
+    if (dy > dx && dy > 6) { tabGesture = null; return; }
+    if (dx < 5) return;
+    gesture.dragging = true;
+    tabBar.setPointerCapture(event.pointerId);
+    tabBar.classList.add('dragging');
+  }
+  const position = tabPosition(event.clientX, gesture.bounds);
+  tabBar.style.setProperty('--finger', (100 * position) + '%');
+  pageTabs.forEach((tab, i) => tab.classList.toggle('underFinger', i === Math.round(position)));
+});
+function finishTabGesture(event) {
+  const gesture = tabGesture;
+  if (!gesture || gesture.id !== event.pointerId) return;
+  tabGesture = null;
+  if (!gesture.dragging) return;
+  suppressTabClick = true;
+  if (event.type === 'pointerup') activateTab(pageTabs[Math.round(tabPosition(event.clientX, gesture.bounds))]);
+  tabBar.classList.remove('dragging');
+  tabBar.style.removeProperty('--finger');
+  pageTabs.forEach(tab => tab.classList.remove('underFinger'));
+}
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) tabBar.addEventListener(type, finishTabGesture);
+tabBar.addEventListener('click', event => {
+  if (suppressTabClick && event.detail > 0) {
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    suppressTabClick = false;
+  }
+}, true);
 byId('now').onclick=()=>showPage('playerPage');
 byId('toggle').onclick=()=>audio.paused?audio.play().catch(()=>byId('status').textContent='Nie udało się wznowić.'):audio.pause();
 function syncButton(){byId('toggle').textContent=audio.paused?'▶':'Ⅱ';byId('toggle').setAttribute('aria-label',audio.paused?'Odtwarzaj':'Pauza');}
