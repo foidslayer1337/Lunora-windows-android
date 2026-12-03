@@ -320,6 +320,9 @@ tabBar.addEventListener('pointermove', event => {
   pageTabs.forEach((tab, i) => tab.classList.toggle('underFinger', i === Math.round(position)));
 });
 function finishTabGesture(event) {
+  // Transferring implicit touch capture from the pressed button to the bar
+  // bubbles the button's lostpointercapture before the next pointermove.
+  if (event.type === 'lostpointercapture' && event.target !== tabBar) return;
   const gesture = tabGesture;
   if (!gesture || gesture.id !== event.pointerId) return;
   tabGesture = null;
