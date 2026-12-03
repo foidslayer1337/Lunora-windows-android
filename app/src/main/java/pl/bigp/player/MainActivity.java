@@ -23,6 +23,7 @@ public class MainActivity extends Activity {
             .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
         view = new WebView(this);
         view.getSettings().setJavaScriptEnabled(true);
+        view.getSettings().setMediaPlaybackRequiresUserGesture(false);
         view.getSettings().setDomStorageEnabled(true);
         view.getSettings().setAllowFileAccess(false);
         view.setWebViewClient(new WebViewClient() {
@@ -239,11 +240,18 @@ public class MainActivity extends Activity {
         public void onServiceConnected(android.content.ComponentName name,android.os.IBinder binder){
             nativePlayer=((PlaybackService.LocalBinder)binder).service();
             nativePlayer.listener=observer;
-            if(pending!=null){nativePlayer.command(pending);pending=null;}
+            if(pending!=null){org.json.JSONObject queued=pending;pending=null;dispatchNative(queued);}
             restoreNative();
         }
         public void onServiceDisconnected(android.content.ComponentName name){nativePlayer=null;}
     };
+    private void dispatchNative(org.json.JSONObject data){
+        try{nativePlayer.command(data);}
+        catch(RuntimeException failure){
+            android.util.Log.w("LunoraPlayback","Media command failed",failure);
+            if(data.has("token"))view.evaluateJavascript("window.recoverPlayback?.("+org.json.JSONObject.quote(data.optString("token"))+","+data.optInt("index",-1)+")",null);
+        }
+    }
     private void restoreNative(){
         if(nativePlayer!=null)view.evaluateJavascript("window.nativeUpdate?.("+nativePlayer.restore()+")",null);
     }
@@ -271,7 +279,8 @@ public class MainActivity extends Activity {
                         if(data.has("command")){
                             if("queue".equals(data.optString("command"))){session.setActive(false);notifications.cancel(19);}
                             if(nativePlayer!=null && "restore".equals(data.optString("command"))) restoreNative();
-                            else if(nativePlayer!=null)nativePlayer.command(data);
+                            else if(nativePlayer!=null)dispatchNative(data);
+                            else if("stop".equals(data.optString("command")))pending=null;
                             else if("queue".equals(data.optString("command")))pending=data;
                         }else publish(data);
                     }catch(Exception ignored){}

@@ -9,15 +9,20 @@ android {
 
     defaultConfig {
         applicationId 'pl.bigp.player'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         minSdk 24
         targetSdk 35
-        versionCode 12
-        versionName '2.0'
+        versionCode 13
+        versionName '2.0.1'
     }
 
 }
 
 dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.5.1'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.5.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     implementation 'io.github.junkfood02.youtubedl-android:library:0.18.1'
     implementation 'androidx.webkit:webkit:1.10.0'
 }

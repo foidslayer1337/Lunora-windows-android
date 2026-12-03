@@ -6,7 +6,14 @@ import android.graphics.Bitmap;
 import android.media.*;
 import android.media.audiofx.Equalizer;
 import android.media.session.*;
-import android.net.Uri;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import android.os.*;
 import org.json.*;
 import java.util.*;
@@ -37,9 +44,12 @@ public class PlaybackService extends Service {
     private Bitmap art;
     private Equalizer equalizer;
     private static final int NOTICE=23;
-    private static final class Slot {
+    private final class Slot {
         final String id;
-        final MediaPlayer player=new MediaPlayer();
+        final DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory();
+        final ExoPlayer player=new ExoPlayer.Builder(PlaybackService.this)
+            .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(PlaybackService.this,http)))
+            .setWakeMode(androidx.media3.common.C.WAKE_MODE_LOCAL).build();
         boolean ready;
         volatile boolean closed;
         Slot(String id){this.id=id;}
@@ -105,21 +115,32 @@ public class PlaybackService extends Service {
         metadata();publish();
         if(!focused){
             focused=(Build.VERSION.SDK_INT>=26?manager.requestAudioFocus(focus):manager.requestAudioFocus(focusListener,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN))==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-            if(!focused)wanted=false;
+            if(!focused){wanted=false;publish();}
         }
         loadArt(current,track(pos).optString("image"));
         if(current.ready)startReady();
     }
     private Slot create(int pos){
         Slot slot=new Slot(id(pos));
-        slot.player.setAudioAttributes(attributes());
-        slot.player.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK);
-        slot.player.setOnPreparedListener(p->{if(slot.closed)return;slot.ready=true;if(slot==current)startReady();});
-        slot.player.setOnCompletionListener(p->{if(slot!=current || slot.closed)return;if(index+1<tracks.length())select(index+1);else{wanted=false;publish();}});
-        slot.player.setOnErrorListener((p,a,b)->{failed(slot);return true;});
+        slot.player.addListener(new Player.Listener(){
+            @Override public void onPlaybackStateChanged(int state){
+                if(slot.closed)return;
+                if(state==Player.STATE_READY){
+                    slot.ready=true;
+                    if(slot==current)startReady();
+                }else if(state==Player.STATE_ENDED && slot==current){
+                    if(index+1<tracks.length())select(index+1);
+                    else{wanted=false;publish();}
+                }
+            }
+            @Override public void onIsPlayingChanged(boolean playing){if(!slot.closed && slot==current)publish();}
+            @Override public void onPlayerError(PlaybackException ex){
+                android.util.Log.w("LunoraPlayback","Player error: "+ex.getErrorCodeName());
+                failed(slot);
+            }
+        });
         if(slot.id.startsWith("content://")){
-            try{slot.player.setDataSource(this,Uri.parse(slot.id));slot.player.prepareAsync();}
-            catch(Exception e){main.post(()->failed(slot));}
+            slot.player.setMediaItem(MediaItem.fromUri(slot.id));slot.player.prepare();
             return slot;
         }
         resolver.execute(()->{
@@ -130,8 +151,12 @@ public class PlaybackService extends Service {
                 JSONObject h=info.optJSONObject("http_headers");
                 if(h!=null)for(Iterator<String> it=h.keys();it.hasNext();){String k=it.next();headers.put(k,h.getString(k));}
                 String url=info.getString("url");
+                boolean hls=info.optString("protocol").startsWith("m3u8");
                 main.post(()->{if(slot.closed)return;try{
-                    slot.player.setDataSource(this,Uri.parse(url),headers);slot.player.prepareAsync();
+                    slot.http.setDefaultRequestProperties(headers);
+                    MediaItem.Builder item=new MediaItem.Builder().setUri(url);
+                    if(hls)item.setMimeType(MimeTypes.APPLICATION_M3U8);
+                    slot.player.setMediaItem(item.build());slot.player.prepare();
                     if(slot==current)prepareNext();
                 }catch(Exception e){failed(slot);}});
             }catch(Exception e){main.post(()->failed(slot));}
@@ -151,7 +176,7 @@ public class PlaybackService extends Service {
     }
     private void dropNext(){if(next!=null){next.close();next=null;}}
     private void startReady(){
-        try{applyEq();if(wanted)current.player.start();prepareNext();publish();}catch(RuntimeException e){failed(current);}
+        try{applyEq();if(wanted)current.player.play();prepareNext();publish();}catch(RuntimeException e){failed(current);}
     }
     private void resume(){
         if(current==null)return;
@@ -159,12 +184,13 @@ public class PlaybackService extends Service {
         if(!focused)focused=(Build.VERSION.SDK_INT>=26?manager.requestAudioFocus(focus):manager.requestAudioFocus(focusListener,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN))==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
         wanted=focused;if(current.ready)startReady();else publish();
     }
-    private void pause(){wanted=false;if(current!=null && current.ready && current.player.isPlaying())current.player.pause();publish();}
+    private void pause(){wanted=false;if(current!=null && current.ready)current.player.pause();publish();}
     private void seek(long ms){if(current!=null && current.ready){current.player.seekTo((int)Math.min(Integer.MAX_VALUE,Math.max(0,ms)));publish();}}
     private void releaseEq(){if(equalizer!=null){equalizer.release();equalizer=null;}}
     private void applyEq(){
         if(current==null || !current.ready || gains==null)return;
         try{
+            if(current.player.getAudioSessionId()<=0)return;
             if(equalizer==null)equalizer=new Equalizer(0,current.player.getAudioSessionId());
             int[] frequencies={60,150,400,1000,2400,15000};
             short[] range=equalizer.getBandLevelRange();

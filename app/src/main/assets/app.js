@@ -4,6 +4,16 @@ const artworkRequests=new Map();
 
 let queue = [], index = -1, localUrl, searchVersion = 0, playVersion = 0;
 // Prepare the next remote track while the current one is audible. Share even an unfinished lookup.
+let startupTimer, webQueue = false;
+function armStartupTimer(token, pos) {
+  clearTimeout(startupTimer);
+  startupTimer=setTimeout(()=>window.recoverPlayback(token,pos),15000);
+}
+window.recoverPlayback = (token,pos) => {
+  if(!nativeToken || token!==nativeToken || index!==pos)return;
+  webQueue=true;
+  play(queue,index,queuePlaylist);
+};
 let nativeToken = '', nativeState = {}, receivedAt = 0;
 function nativeCommand(command, args = {}) {
   window.LunoraMedia?.postMessage(JSON.stringify({command,...args}));
@@ -65,7 +75,9 @@ function highlightTrack() {
 async function play(list, position, playlist = list === queue ? queuePlaylist : null) {
   const song = list[position];
   if (!song) return;
-  const useNative = window.LunoraMedia && list.every(t => t.soundcloud || t.video || t.documentUri);
+  if(list!==queue)webQueue=false;
+  clearTimeout(startupTimer);
+  const useNative = !webQueue && window.LunoraMedia && list.every(t => t.soundcloud || t.video || t.documentUri);
   if (useNative) {
     const same = nativeToken && (list === queue || (queuePlaylist === playlist && list.length === queue.length && list.every((t,i)=>queue[i]===t)));
     ++playVersion;
@@ -73,6 +85,7 @@ async function play(list, position, playlist = list === queue ? queuePlaylist : 
     queue=list.slice();index=position;queuePlaylist=playlist;
     if (!same) nativeToken=String(Date.now())+'-'+playVersion;
     nativeState={wanted:true};nativePaint(song);
+    armStartupTimer(nativeToken,index);
     if(same)nativeCommand('select',{index,token:nativeToken});
     else nativeCommand('queue',{tracks:nativeTracks(),index,token:nativeToken,playlist:playlist?.name||'',eq:state.enabled?state.values:[]});
     return;
@@ -624,7 +637,7 @@ mini.addEventListener('click', e => {
 },true);
 
 window.nativeUpdate = data => {
-  if (!data.token) return;
+  if (!data.token || webQueue) return;
   if (!nativeToken && data.tracks) {
     nativeToken=data.token;
     queuePlaylist=playlists.find(p=>p.name===data.playlist)||null;
@@ -638,6 +651,9 @@ window.nativeUpdate = data => {
   }
   if(nativeToken!==data.token || !queue[data.index])return;
   if(index!==data.index){index=data.index;++playVersion;nativePaint(queue[index]);}
+  if(data.error){window.recoverPlayback(nativeToken,index);return;}
+  if(data.playing || !data.wanted)clearTimeout(startupTimer);
+  else if(!data.ready && (data.index!==nativeState.index || !nativeState.wanted))armStartupTimer(nativeToken,index);
   nativeState=data;receivedAt=performance.now();
   byId('status').textContent=data.error || (data.wanted && !data.ready?'Łączenie ze źródłem audio…':'');
   document.body.classList.toggle('playing',data.playing);
