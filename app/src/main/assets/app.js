@@ -61,6 +61,8 @@ byId('file').onchange = e => {
   e.target.value = '';
 };
 async function load(query) {
+  const pid=playlistId(query);
+  if(pid){await importPlaylist(pid);return;}
   const version = ++searchVersion;
   byId('results').replaceChildren();
   byId('heading').textContent=query?'Wyniki · SoundCloud':'';
@@ -121,6 +123,14 @@ function openList(){
   byId('playlistTitle').textContent=activeList.name;
   byId('libraryStatus').textContent=activeList.tracks.length?'':'Playlista jest pusta.';
   renderSongs(activeList.tracks,activeList);
+  byId('shuffle').disabled=!activeList.tracks.length;
+  const missing=activeList.missing||[];
+  byId('misses').hidden=!missing.length;
+  byId('missingTitle').textContent='Bez dopasowania · '+missing.length;
+  byId('missingRows').replaceChildren(...missing.map(t=>{
+    const link=document.createElement('a');link.textContent=t.artist+' · '+t.name+' ↗';
+    link.href='https://open.spotify.com/track/'+encodeURIComponent(t.id);return link;
+  }));
 }
 function backToShelf(){
   if(byId('libraryPage').hidden || !activeList || byId('sheet').open)return false;
@@ -337,3 +347,63 @@ function publishMedia(){
     position:Math.round(audio.currentTime*1000),duration:Math.round((audio.duration||0)*1000)}));
 }
 for(const event of ['playing','pause','seeked','ended','emptied','durationchange'])audio.addEventListener(event,publishMedia);
+
+function playlistId(value){
+  const m=value.trim().match(/^(?:https:\/\/open\.spotify\.com\/(?:intl-[a-z]+\/)?(?:embed\/)?playlist\/|spotify:playlist:)([a-zA-Z0-9]{22})(?:\/?[?#].*|\/)?$/);
+  return m&&m[1];
+}
+function shuffled(tracks){
+  const result=tracks.slice();
+  for(let i=result.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[result[i],result[j]]=[result[j],result[i]];}
+  return result;
+}
+byId('shuffle').onclick=()=>{if(activeList?.tracks.length)play(shuffled(activeList.tracks),0);};
+function tokens(value){return (value||'').normalize('NFKD').toLowerCase().replace(/\p{M}/gu,'').match(/[\p{L}\p{N}]+/gu)||[];}
+function matchTrack(t,results){
+  const title=tokens(t.name),artist=tokens(t.artist.split(/[,;·]/)[0]);
+  if(!title.length||!artist.length)return null;
+  let best=null,high=-1;
+  for(const s of results){
+    const words=tokens(s.name),all=new Set([...words,...tokens(s.artist)]);
+    if(!title.every(w=>words.includes(w))||!artist.every(w=>all.has(w)))continue;
+    if(['remix','cover','slowed','sped','instrumental','nightcore','live','edit'].some(w=>words.includes(w)!==title.includes(w)))continue;
+    const score=title.length/words.length+(tokens(s.artist).join(' ')===artist.join(' ')?1:0);
+    if(score>high){best=s;high=score;}
+  }
+  return best;
+}
+let importing=false,stopRequested=false;
+byId('stopImport').onclick=()=>{stopRequested=true;byId('stopImport').disabled=true;};
+byId('importForm').onsubmit=e=>{e.preventDefault();const id=playlistId(byId('playlistUrl').value);
+  if(id)importPlaylist(id);else byId('status').textContent='Wklej link open.spotify.com/playlist/…';};
+async function importPlaylist(id){
+  if(importing)return;
+  importing=true;stopRequested=false;
+  const panel=byId('importProgress'),label=byId('importText'),meter=byId('importMeter'),stop=byId('stopImport');
+  panel.hidden=false;stop.disabled=false;stop.hidden=false;meter.removeAttribute('value');
+  label.textContent='Odczytuję publiczny podgląd Spotify…';
+  let list=playlists.find(p=>p.spotifyId===id);
+  try{
+    const meta=await (await fetch('/playlist?id='+id)).json();
+    if(!meta.tracks?.length)throw Error('Podgląd Spotify nie zwrócił utworów. Sprawdź, czy playlista jest publiczna.');
+    if(!list){list={name:meta.name,spotifyId:id,tracks:[],missing:[],imported:[]};playlists.push(list);}
+    list.missing=list.missing||[];list.imported=list.imported||[];
+    meter.max=meta.tracks.length;meter.value=0;
+    const seen=new Map();
+    for(let i=0;i<meta.tracks.length&&!stopRequested;i++){
+      const t=meta.tracks[i],n=seen.get(t.id)||0;seen.set(t.id,n+1);
+      const key=t.id+'#'+n;meter.value=i;
+      if(list.imported.includes(key)){meter.value=i+1;continue;}
+      label.textContent=(i+1)+' / '+meta.tracks.length+' · '+t.artist+' — '+t.name;
+      const candidates=await (await fetch('/catalog?q='+encodeURIComponent((t.artist+' '+t.name).slice(0,200)))).json();
+      if(!Array.isArray(candidates))throw Error('SoundCloud nie odpowiada. Wklej link ponownie, żeby wznowić.');
+      const song=matchTrack(t,candidates);
+      list.missing=list.missing.filter(m=>m.key!==key);
+      if(song){list.tracks.push({...song,importKey:key});list.imported.push(key);}
+      else list.missing.push({...t,key});
+      persist();meter.value=i+1;
+    }
+    label.textContent=(stopRequested?'Zatrzymano. ':'Import zakończony. ')+'Odczytano z podglądu: '+meta.tracks.length+'. Dopasowane: '+list.imported.length+'. Bez dopasowania: '+list.missing.length+'.';
+  }catch(e){label.textContent=e.message||'Nie udało się zaimportować playlisty.';}
+  finally{importing=false;stop.hidden=true;if(list){activeList=list;openList();showPage('libraryPage');}}
+}

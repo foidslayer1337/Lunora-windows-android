@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
                 if ("https".equals(uri.getScheme()) && "appassets.androidplatform.net".equals(uri.getHost())) {
                     if ("/art".equals(uri.getPath())) return soundcloudArt(uri.getQueryParameter("id"));
                     if ("/local-art".equals(uri.getPath())) return localArt(uri.getQueryParameter("key"));
+                    if ("/playlist".equals(uri.getPath())) return spotifyPlaylist(uri.getQueryParameter("id"));
                     if ("/spotify".equals(uri.getPath())) return spotify(uri.getQueryParameter("id"));
                     if ("/resolve".equals(uri.getPath())) return resolve(uri.getQueryParameter("id"));
                     if ("/listen".equals(uri.getPath())) return listen(uri.getQueryParameter("id"),request);
@@ -42,7 +43,7 @@ public class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
                 Uri target = request.getUrl();
-                if ("https".equals(target.getScheme()) && "www.youtube.com".equals(target.getHost())) {
+                if ("https".equals(target.getScheme()) && ("www.youtube.com".equals(target.getHost()) || "open.spotify.com".equals(target.getHost()))) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW,target)); }
                     catch (android.content.ActivityNotFoundException ignored) { }
                 }
@@ -50,7 +51,7 @@ public class MainActivity extends Activity {
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
                 Uri target = Uri.parse(url);
-                if ("https".equals(target.getScheme()) && "www.youtube.com".equals(target.getHost())) {
+                if ("https".equals(target.getScheme()) && ("www.youtube.com".equals(target.getHost()) || "open.spotify.com".equals(target.getHost()))) {
                     if (target.getPath() != null && target.getPath().startsWith("/embed/")) return false;
                     try { startActivity(new Intent(Intent.ACTION_VIEW,target)); }
                     catch (android.content.ActivityNotFoundException ignored) { }
@@ -112,6 +113,34 @@ public class MainActivity extends Activity {
                     @Override public void close() throws java.io.IOException {try{super.close();}finally{conn.disconnect();}}
                 });
         } catch(Exception e) { return new WebResourceResponse("text/plain","UTF-8",503,"Unavailable",null,null); }
+    }
+    private WebResourceResponse spotifyPlaylist(String id){
+        if(id==null || !id.matches("[A-Za-z0-9]{22}")) return json("{}");
+        java.net.HttpURLConnection conn=null;
+        try{
+            conn=(java.net.HttpURLConnection)new java.net.URL("https://open.spotify.com/embed/playlist/"+id).openConnection();
+            conn.setConnectTimeout(8000);conn.setReadTimeout(12000);
+            StringBuilder page=new StringBuilder();
+            try(java.io.Reader reader=new java.io.InputStreamReader(conn.getInputStream(),"UTF-8")){
+                char[] buf=new char[8192];int n;
+                while((n=reader.read(buf))!=-1){if(page.length()+n>5000000)throw new java.io.IOException();page.append(buf,0,n);}
+            }
+            int marker=page.indexOf("id=\"__NEXT_DATA__\"");
+            if(marker<0)return json("{}");
+            int begin=page.indexOf(">",marker)+1,end=page.indexOf("</script>",begin);
+            org.json.JSONObject entity=new org.json.JSONObject(page.substring(begin,end)).getJSONObject("props")
+                .getJSONObject("pageProps").getJSONObject("state").getJSONObject("data").getJSONObject("entity");
+            org.json.JSONArray raw=entity.getJSONArray("trackList"),tracks=new org.json.JSONArray();
+            for(int i=0;i<raw.length();i++){
+                org.json.JSONObject t=raw.optJSONObject(i);
+                if(t==null || !t.optString("uri").matches("spotify:track:[A-Za-z0-9]{22}"))continue;
+                tracks.put(new org.json.JSONObject().put("id",t.getString("uri").substring(14))
+                    .put("name",t.getString("title")).put("artist",t.optString("subtitle")));
+            }
+            return json(new org.json.JSONObject().put("name",entity.optString("title","Spotify"))
+                .put("tracks",tracks).put("visible",raw.length()).toString());
+        }catch(Exception e){return json("{}");}
+        finally{if(conn!=null)conn.disconnect();}
     }
     private WebResourceResponse spotify(String id) {
         if(id==null || !id.matches("[A-Za-z0-9]{22}")) return json("{}");
