@@ -9,6 +9,7 @@ public sealed class Playback : IDisposable
     private readonly Dispatcher dispatcher;
     private LibVLC? engine;
     private MediaPlayer? player;
+    private bool equalizerApplied;
     private CancellationTokenSource? active, warm;
     private Task<StreamInfo>? prepared;
     private Song? nextSong;
@@ -75,7 +76,7 @@ public sealed class Playback : IDisposable
             if(info.UserAgent.Length>0)media.AddOption(":http-user-agent="+info.UserAgent);
             if(info.Referer.Length>0)media.AddOption(":http-referrer="+info.Referer);
             var current=new MediaPlayer(engine);
-            player=current;current.Volume=library.Volume;
+            player=current;equalizerApplied=false;current.Volume=library.Volume;
             void Notify(Action fn)=>dispatcher.BeginInvoke(new Action(()=>{if(player==current)fn();}));
             current.EndReached+=(_,_)=>Notify(()=>{if(CanNext)Skip(1);else{song.Playing=false;Changed?.Invoke();}});
             current.Playing+=(_,_)=>Notify(()=>{song.Playing=true;Changed?.Invoke();});
@@ -109,7 +110,10 @@ public sealed class Playback : IDisposable
     public void Equalize()
     {
         if(player==null)return;
-        if(!library.Eq || library.Gains.All(v=>v==0)){player.SetEqualizer(null);return;}
+        if(!library.Eq || library.Gains.All(v=>v==0)){
+            if(equalizerApplied){using var neutral=new Equalizer();neutral.SetPreamp(0);player.SetEqualizer(neutral);equalizerApplied=false;}
+            return;
+        }
         using var eq=new Equalizer();
         eq.SetPreamp((float)-Math.Max(0,library.Gains.Max()));
         for(uint i=0;i<eq.BandCount;i++){
@@ -120,6 +124,7 @@ public sealed class Playback : IDisposable
             eq.SetAmp((float)gain,i);
         }
         player.SetEqualizer(eq);
+        equalizerApplied=true;
     }
     public void Dispose(){active?.Cancel();DropWarm();var old=player;player=null;old?.Dispose();engine?.Dispose();active?.Dispose();}
 }
