@@ -25,7 +25,5 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
-            adb shell cmd netpolicy set metered-network AndroidWifi true
-            adb shell cmd netpolicy list wifi-networks
             ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=pl.bigp.player.PlaybackRegressionTest#measuresTwoRemoteTracks || { adb logcat -d -s LunoraTraffic:I LunoraPlayback:W; find app/build/outputs/androidTest-results -name 'TEST-*.xml' -exec cat {} +; exit 1; }
             adb logcat -d -s LunoraTraffic:I
