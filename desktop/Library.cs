@@ -13,6 +13,8 @@ public sealed class Song : INotifyPropertyChanged
     public string Image { get; set; } = "";
     public string ImportKey { get; set; } = "";
     [JsonIgnore] public string Key => Id.Length > 0 ? Id : FilePath;
+    private bool current;
+    [JsonIgnore] public bool Current { get => current; set { if(current==value)return;current=value;PropertyChanged?.Invoke(this,new(nameof(Current))); } }
     private bool playing;
     [JsonIgnore] public bool Playing { get => playing; set { if (playing == value) return; playing = value; PropertyChanged?.Invoke(this,new(nameof(Playing))); } }
     public event PropertyChangedEventHandler? PropertyChanged;

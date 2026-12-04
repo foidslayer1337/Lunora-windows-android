@@ -31,7 +31,7 @@ function Find-Control($root, [string]$id) {
     return $root.FindFirst([Windows.Automation.TreeScope]::Descendants,$cond)
 }
 $first = Write-Tone 'First' 8
-$second = Write-Tone 'Second' 12
+$second = Write-Tone 'Second' 30
 $process = Start-Process $App -ArgumentList ('"{0}" "{1}"' -f $first,$second) -PassThru
 try {
     $deadline = (Get-Date).AddSeconds(65)
@@ -46,7 +46,7 @@ try {
         $title = Find-Control $root 'MiniTitle'
         $clock = Find-Control $root 'Clock'
         if (!$title -or !$clock) { continue }
-        if ($title.Current.Name -eq 'Second' -and $clock.Current.Name -match '^0:0[2-9] / 0:12') {
+        if ($title.Current.Name -eq 'Second' -and $clock.Current.Name -match '^0:0[2-9] / 0:30') {
             $localRam = [Math]::Round($process.WorkingSet64/1MB,1)
             $advanced = $true
             break
@@ -54,6 +54,36 @@ try {
     } while ((Get-Date) -lt $deadline)
     if (!$advanced) { throw "No advancing second track. Title=$($title.Current.Name) clock=$($clock.Current.Name) status=$((Find-Control $root 'Status').Current.Name)" }
     Write-Output "PASS local queue advanced and decoded second track; working set $localRam MiB."
+    function Click-Id([string]$id) {
+        $el=Find-Control $root $id
+        if(!$el -or !$el.Current.IsEnabled){throw "Unavailable button: $id"}
+        $el.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    }
+    function Wait-Until([scriptblock]$condition,[string]$message) {
+        $end=(Get-Date).AddSeconds(10)
+        do { if(& $condition){return}; Start-Sleep -Milliseconds 120 } while ((Get-Date) -lt $end)
+        throw $message
+    }
+    Click-Id 'Toggle'
+    Wait-Until { (Find-Control $root 'Toggle').Current.Name -eq 'Odtwórz' } 'Pause button did not switch state'
+    $slider=Find-Control $root 'Seek'
+    $slider.GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern).SetValue(400)
+    Wait-Until { (Find-Control $root 'Clock').Current.Name -match '^0:1[12] /' } 'Seek did not move the decoder'
+    Click-Id 'Toggle'
+    Wait-Until { (Find-Control $root 'Clock').Current.Name -match '^0:1[3-6] /' } 'Playback failed to resume after seeking'
+    Click-Id 'Prev'
+    Wait-Until { (Find-Control $root 'MiniTitle').Current.Name -eq 'First' } 'Previous selected the wrong track'
+    Click-Id 'Next'
+    Wait-Until { (Find-Control $root 'MiniTitle').Current.Name -eq 'Second' } 'Next selected the wrong track'
+    Click-Id 'PlayerTab'
+    $eq=Find-Control $root 'EqOn'
+    $switch=$eq.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    $state=$switch.Current.ToggleState
+    $switch.Toggle()
+    Wait-Until { $switch.Current.ToggleState -ne $state } 'Equalizer switch did not change'
+    Click-Id 'LibraryTab'
+    Click-Id 'SearchTab'
+    Write-Output 'PASS pause, accessible seek, resume, previous/next, navigation and equalizer.'
     # Try the public catalogue separately from deterministic offline playback.
     $box = Find-Control $root 'Query'
     $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('Professor Kliq')

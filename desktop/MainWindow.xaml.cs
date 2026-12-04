@@ -3,6 +3,9 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Controls.Primitives;
+using System.Windows.Automation;
+using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -25,18 +28,24 @@ public partial class MainWindow : Window
     private Playlist? detail;
     private List<Song> results=[];
     private string? artKey;
+    private Song? systemSong;
+    private bool showHome = true;
     private SystemMediaTransportControls? system;
-    private bool ready,seeking,settingPreset;
+    private bool ready,seeking,settingPreset,updatingSeek;
     private int dragged=-1;
     private Point miniStart;
     private readonly Dictionary<string,double[]> defaults=new(){["Płasko"]=[0,0,0,0,0,0],["Bas"]=[6,4,1,0,-1,0],["Wokal"]=[-3,-2,2,4,3,0],["Hip-hop"]=[5,3,-2,1,-1,4]};
     public MainWindow(string[] args)
     {
-        InitializeComponent();Icon=(DrawingImage)FindResource("Mark");
+        InitializeComponent(); Icon=(DrawingImage)FindResource("Mark");
+        SourceInitialized += (_,_) => { int dark=1; DwmSetWindowAttribute(new WindowInteropHelper(this).Handle,20,ref dark,sizeof(int)); };
         audio=new(catalog,library,Dispatcher);audio.Changed+=Refresh;audio.Message+=s=>Status.Text=s;
         Volume.Value=library.Volume;EqOn.IsChecked=library.Eq;RefreshPresets();
         foreach(string hz in new[]{"60 Hz","150 Hz","400 Hz","1 kHz","2,4 kHz","15 kHz"})Bands.Children.Add(new TextBlock{Text=hz,HorizontalAlignment=HorizontalAlignment.Center,FontSize=12});
-        AttachMenu(Results);AttachMenu(Tracks);ready=true;
+        AttachMenu(Results); AttachMenu(Tracks); ready=true;
+        Query.TextChanged += (_,_) => RunSearch.IsEnabled = Query.Text.Trim().Length > 0;
+        RunSearch.IsEnabled = false;
+        Seek.AddHandler(Mouse.LostMouseCaptureEvent, new MouseEventHandler((_,_)=>CommitSeek()), true);
         timer.Tick+=(_,_)=>Tick();Loaded+=(_,_)=>{SetupSystem();Refresh();Go(SearchPage);if(args.Length>0)LoadFiles(args);};
         StateChanged+=(_,_)=>UpdateTimer();
         Closing+=(_,_)=>{life.Cancel();search?.Cancel();import?.Cancel();cover?.Cancel();timer.Stop();if(system!=null)system.IsEnabled=false;ready=false;audio.Dispose();library.Save();};
@@ -49,69 +58,151 @@ public partial class MainWindow : Window
         foreach(var pair in new[]{(SearchTab,(FrameworkElement)SearchPage),(LibraryTab,(FrameworkElement)LibraryPage),(PlayerTab,(FrameworkElement)PlayerPage)})
             pair.Item1.Tag=pair.Item2==page?"active":null;
         if(page==PlayerPage)DrawCurve();
+        if(page==SearchPage && showHome) Home();
+        if(page!=SearchPage && page!=LibraryPage) audio.Preview(null);
     }
     private void PageClick(object s,RoutedEventArgs e){if(s==LibraryTab){ShowShelf();Go(LibraryPage);}else Go(s==SearchTab?SearchPage:PlayerPage);}
     private async void SearchClick(object s,RoutedEventArgs e)=>await Search();
     private async void QueryKey(object s,KeyEventArgs e){if(e.Key==Key.Enter){e.Handled=true;await Search();}}
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    private void Home()
+    {
+        showHome=true;
+        SearchHeading.Text="Twoje playlisty"; SectionCount.Text="";
+        Results.Visibility=Visibility.Collapsed;
+        HomeLists.ItemsSource=library.Playlists;
+        HomeLists.Items.Refresh();
+        HomeLists.Visibility=library.Playlists.Count>0?Visibility.Visible:Visibility.Collapsed;
+        HomeEmpty.Visibility=library.Playlists.Count==0?Visibility.Visible:Visibility.Collapsed;
+    }
+    private void ShowResults(List<Song> songs, string heading)
+    {
+        showHome=false; results=songs;
+        SearchHeading.Text=heading; SectionCount.Text=songs.Count.ToString();
+        HomeLists.Visibility=HomeEmpty.Visibility=Visibility.Collapsed;
+        Results.ItemsSource=results; Results.Visibility=Visibility.Visible;
+        if(SearchPage.IsVisible) audio.Preview(results.FirstOrDefault());
+    }
     private async Task Search()
     {
-        string q=Query.Text.Trim();if(q=="")return;
+        string q=Query.Text.Trim();
+        search?.Cancel();
+        if(q.Length==0){Home();Status.Text="";return;}
         if(Catalog.PlaylistId(q) is {} id){await Import(id);return;}
-        search?.Cancel();var run=CancellationTokenSource.CreateLinkedTokenSource(life.Token);search=run;
-        Status.Text="Szukam na SoundCloud…";
-        try{var songs=await catalog.Search(q,run.Token);run.Token.ThrowIfCancellationRequested();results=songs;Results.ItemsSource=results;Status.Text=songs.Count==0?"Brak wyników.":"";}
+        using var run=CancellationTokenSource.CreateLinkedTokenSource(life.Token);
+        search=run; Status.Text="Szukam na SoundCloud…";
+        try
+        {
+            var songs=await catalog.Search(q,run.Token);
+            run.Token.ThrowIfCancellationRequested();
+            ShowResults(songs,"Wyniki wyszukiwania");
+            Status.Text=songs.Count==0?"Brak wyników dla „"+q+"”.":"";
+        }
         catch(OperationCanceledException) when(run.IsCancellationRequested){}
-        catch(Exception ex){if(!run.IsCancellationRequested)Status.Text=ex.Message;}
-        finally{if(search==run)search=null;run.Dispose();}
+        catch(Exception ex){if(!run.IsCancellationRequested) Status.Text=ex.Message;}
+        finally{if(search==run)search=null;}
     }
     private void PlaySelected(ListBox list)
     {
-        if(list.SelectedIndex<0)return;
+        if(list.SelectedItem is not Song chosen)return;
+        var owner=list==Tracks?detail:null;
+        if(ReferenceEquals(audio.Current,chosen) && audio.Owner==owner){audio.Toggle();return;}
         if(list==Results)audio.Start(results,list.SelectedIndex,null);
         else if(detail!=null)audio.Start(detail.Songs,list.SelectedIndex,detail);
     }
-    private void PlayRow(object s,MouseButtonEventArgs e){if(ItemsControl.ContainerFromElement((ListBox)s,(DependencyObject)e.OriginalSource)!=null)PlaySelected((ListBox)s);}
-    private void RowKey(object s,KeyEventArgs e){if(e.Key==Key.Enter){PlaySelected((ListBox)s);e.Handled=true;}}
+    private static T? Parent<T>(DependencyObject? item) where T:DependencyObject
+    {
+        while(item!=null){
+            if(item is T result)return result;
+            item=item is Visual ? VisualTreeHelper.GetParent(item) : LogicalTreeHelper.GetParent(item);
+        }
+        return null;
+    }
+    private void CandidateChanged(object s,SelectionChangedEventArgs e)
+    {
+        if(ready && s is ListBox { IsVisible:true, SelectedItem:Song song })audio.Preview(song);
+    }
+    private void PlayRow(object s,MouseButtonEventArgs e)
+    {
+        if(e.OriginalSource is DependencyObject from && Parent<ButtonBase>(from)==null && Parent<ListBoxItem>(from)!=null)
+            PlaySelected((ListBox)s);
+    }
+    private void RowKey(object s,KeyEventArgs e)
+    {
+        if(e.Key==Key.Enter && Parent<ButtonBase>(e.OriginalSource as DependencyObject)==null){PlaySelected((ListBox)s);e.Handled=true;}
+    }
+    private void RowPlayClick(object sender,RoutedEventArgs e)
+    {
+        if(sender is Button { DataContext:Song song } button && Parent<ListBox>(button) is {} list)
+        { list.SelectedItem=song; PlaySelected(list); e.Handled=true; }
+    }
+    private void RowMenuClick(object sender,RoutedEventArgs e)
+    {
+        if(sender is not Button {DataContext:Song song} button || Parent<ListBox>(button) is not {} list)return;
+        list.SelectedItem=song;
+        var menu=new ContextMenu{PlacementTarget=button,Placement=PlacementMode.Bottom};
+        FillMenu(menu,list,song);menu.IsOpen=true;e.Handled=true;
+    }
     private void AttachMenu(ListBox list)
     {
-        list.PreviewMouseRightButtonDown+=(_,e)=>{if(ItemsControl.ContainerFromElement(list,(DependencyObject)e.OriginalSource) is ListBoxItem row)row.IsSelected=true;};
+        list.PreviewMouseRightButtonDown+=(_,e)=>{if(Parent<ListBoxItem>(e.OriginalSource as DependencyObject) is {} row)row.IsSelected=true;};
         list.ContextMenu=new ContextMenu();
+        list.ContextMenu.Items.Add(new MenuItem{Header="Odtwórz"});
         list.ContextMenuOpening+=(_,e)=>{
             if(list.SelectedItem is not Song song){e.Handled=true;return;}
-            var menu=list.ContextMenu;menu.Items.Clear();
-            void Action(string name,Action act){var item=new MenuItem{Header=name};item.Click+=(_,_)=>act();menu.Items.Add(item);}
-            Action("Odtwórz",()=>PlaySelected(list));Action("Dodaj do playlisty",()=>ChooseList(song));
-            if(list!=Tracks||detail==null)return;
-            Action("Przesuń wyżej",()=>MoveSong(song,-1));Action("Przesuń niżej",()=>MoveSong(song,1));
-            Action("Usuń z playlisty",()=>{detail.Songs.Remove(song);SaveDetail();});
+            FillMenu(list.ContextMenu,list,song);
         };
-        // A placeholder lets WPF raise ContextMenuOpening on the first right click.
-        list.ContextMenu.Items.Add(new MenuItem{Header="Odtwórz"});
     }
-    private void MoveSong(Song song,int step){if(detail==null)return;int n=detail.Songs.IndexOf(song),to=n+step;if(n<0||to<0||to>=detail.Songs.Count)return;detail.Songs.RemoveAt(n);detail.Songs.Insert(to,song);SaveDetail();Tracks.SelectedIndex=to;}
+    private void FillMenu(ContextMenu menu,ListBox list,Song song)
+    {
+        menu.Items.Clear();
+        void Item(string label,Action action,bool enabled=true){
+            var entry=new MenuItem{Header=label,IsEnabled=enabled};entry.Click+=(_,_)=>action();menu.Items.Add(entry);
+        }
+        Item(ReferenceEquals(audio.Current,song)&&audio.Wanted?"Wstrzymaj":"Odtwórz",()=>PlaySelected(list));
+        Item("Dodaj do playlisty",()=>ChooseList(song));
+        if(list!=Tracks || detail is not {} playlist)return;
+        int pos=playlist.Songs.IndexOf(song);
+        Item("Przesuń wyżej",()=>MoveSong(song,-1),pos>0);
+        Item("Przesuń niżej",()=>MoveSong(song,1),pos>=0 && pos+1<playlist.Songs.Count);
+        Item("Usuń z playlisty",()=>{playlist.Songs.Remove(song);audio.Sync(playlist);SaveDetail();});
+    }
+    private void WindowKeys(object s,KeyEventArgs e)
+    {
+        if(e.Key==Key.F && Keyboard.Modifiers==ModifierKeys.Control){Go(SearchPage);Query.Focus();Query.SelectAll();e.Handled=true;return;}
+        if(e.Key!=Key.Space || Keyboard.Modifiers!=ModifierKeys.None)return;
+        var target=e.OriginalSource as DependencyObject;
+        if(Parent<TextBox>(target)!=null||Parent<ButtonBase>(target)!=null||Parent<ComboBox>(target)!=null||Parent<Slider>(target)!=null)return;
+        if(audio.Current!=null){audio.Toggle();e.Handled=true;}
+    }
+    private void MoveSong(Song song,int step){if(detail==null)return;int n=detail.Songs.IndexOf(song),to=n+step;if(n<0||to<0||to>=detail.Songs.Count)return;detail.Songs.RemoveAt(n);detail.Songs.Insert(to,song);audio.Sync(detail);SaveDetail();Tracks.SelectedIndex=to;}
     private void ShowShelf()
     {
-        detail=null;LibraryTitle.Text="Biblioteka";Shelf.Visibility=ShelfTools.Visibility=Visibility.Visible;
+        detail=null;ShelfEmpty.Visibility=library.Playlists.Count==0?Visibility.Visible:Visibility.Collapsed;LibraryTitle.Text="Biblioteka";Shelf.Visibility=ShelfTools.Visibility=Visibility.Visible;
         Detail.Visibility=DetailTools.Visibility=Visibility.Collapsed;Shelf.ItemsSource=library.Playlists;Shelf.Items.Refresh();
     }
     private void ShowList(Playlist p)
     {
-        detail=p;Go(LibraryPage);LibraryTitle.Text=p.Name;Shelf.Visibility=ShelfTools.Visibility=Visibility.Collapsed;
+        detail=p;Go(LibraryPage);ShelfEmpty.Visibility=Visibility.Collapsed;
+        NoTracks.Visibility=p.Songs.Count==0?Visibility.Visible:Visibility.Collapsed;
+        Shuffle.IsEnabled=p.Songs.Count>1;audio.Preview(p.Songs.FirstOrDefault());LibraryTitle.Text=p.Name;Shelf.Visibility=ShelfTools.Visibility=Visibility.Collapsed;
         Detail.Visibility=DetailTools.Visibility=Visibility.Visible;Tracks.ItemsSource=p.Songs;Tracks.Items.Refresh();
         Shuffle.IsChecked=p.Shuffle;Misses.ItemsSource=p.Missing;Misses.Items.Refresh();
         MissPanel.Visibility=p.Missing.Count>0?Visibility.Visible:Visibility.Collapsed;MissPanel.Header="Bez dopasowania ("+p.Missing.Count+")";
     }
     private void SaveDetail(){library.Save();if(detail!=null)ShowList(detail);}
     private void BackShelf(object s,RoutedEventArgs e)=>ShowShelf();
-    private void OpenPlaylist(object s,MouseButtonEventArgs e){if(Shelf.SelectedItem is Playlist p)ShowList(p);}
-    private void ShelfKey(object s,KeyEventArgs e){if(e.Key==Key.Enter&&Shelf.SelectedItem is Playlist p)ShowList(p);}
+    private void PlaylistClick(object s,RoutedEventArgs e){if(s is Button {DataContext:Playlist p}){ShowList(p);e.Handled=true;}}
+    private void ShelfKey(object s,KeyEventArgs e){if(e.Key==Key.Enter && s is ListBox {SelectedItem:Playlist p}){e.Handled=true;ShowList(p);}}
     private void NewList(object s,RoutedEventArgs e){if(Prompt("Nowa playlista","Nazwa playlisty") is {} name){var p=new Playlist{Name=name};library.Playlists.Add(p);library.Save();ShowList(p);}}
     private void RenameList(object s,RoutedEventArgs e){if(detail!=null&&Prompt("Zmień nazwę","Nazwa playlisty",detail.Name) is {} name){detail.Name=name;SaveDetail();}}
     private void ShuffleChanged(object s,RoutedEventArgs e){if(detail==null)return;detail.Shuffle=Shuffle.IsChecked==true;audio.Reorder(detail);library.Save();}
     private void Add(Song song,Playlist p)
     {
         if(p.Songs.Any(t=>t.Key==song.Key)){Status.Text="Utwór jest już na tej playliście.";return;}
-        p.Songs.Add(new Song{Name=song.Name,Artist=song.Artist,Image=song.Image,Id=song.Id,FilePath=song.FilePath});SaveDetail();Status.Text="Dodano do "+p.Name;
+        p.Songs.Add(new Song{Name=song.Name,Artist=song.Artist,Image=song.Image,Id=song.Id,FilePath=song.FilePath});audio.Sync(p);SaveDetail();Status.Text="Dodano do "+p.Name;
     }
     private void SaveCurrent(object s,RoutedEventArgs e){if(audio.Current is {} song && detail!=null)Add(song,detail);}
     private void AddCurrent(object s,RoutedEventArgs e){if(audio.Current is {} song)ChooseList(song);}
@@ -129,7 +220,7 @@ public partial class MainWindow : Window
     }
     private void LoadFiles(IEnumerable<string> paths)
     {
-        try{var songs=paths.Where(File.Exists).Select(Library.Local).ToList();if(songs.Count==0)return;results=songs;Results.ItemsSource=songs;Go(SearchPage);audio.Start(songs,0,null);}
+        try{var songs=paths.Where(File.Exists).Select(Library.Local).ToList();if(songs.Count==0)return;ShowResults(songs,"Pliki z komputera");Go(SearchPage);audio.Start(songs,0,null);}
         catch(Exception ex){Status.Text=ex.Message;}
     }
     private async void ImportClick(object s,RoutedEventArgs e)
@@ -159,13 +250,13 @@ public partial class MainWindow : Window
             if(detail==p)ShowList(p);Status.Text=$"Import zakończony. Utwory: {p.Songs.Count}. Bez dopasowania: {p.Missing.Count}.";
         }catch(OperationCanceledException) when(run.IsCancellationRequested){Status.Text="Import zatrzymany. Ponowne wklejenie linku wznowi import.";}
         catch(Exception ex){Status.Text=ex.Message;}
-        finally{import=null;run.Dispose();CancelImport.Visibility=Visibility.Collapsed;if(detail!=null)ShowList(detail);}
+        finally{import=null;run.Dispose();CancelImport.Visibility=Visibility.Collapsed;if(detail!=null && LibraryPage.IsVisible)ShowList(detail);}
     }
     private void StopImport(object s,RoutedEventArgs e)=>import?.Cancel();
     private void OpenOriginal(object s,MouseButtonEventArgs e){if(Misses.SelectedItem is Missing m && System.Text.RegularExpressions.Regex.IsMatch(m.Id,"^[a-zA-Z0-9]{22}$"))Process.Start(new ProcessStartInfo("https://open.spotify.com/track/"+m.Id){UseShellExecute=true});}
     private string? Prompt(string title,string hint,string value="")
     {
-        var win=new Window{Owner=this,Title=title,Width=400,Height=176,WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,Background=Background};
+        var win=new Window{Owner=this,Title=title,Width=400,Height=176,WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,Foreground=Foreground,Background=Background};
         var box=new StackPanel{Margin=new Thickness(16)};var input=new TextBox{Text=value,MaxLength=500,Margin=new Thickness(0,5,0,8)};
         box.Children.Add(new TextBlock{Text=hint});box.Children.Add(input);var ok=new Button{Content="Zatwierdź",IsDefault=true,HorizontalAlignment=HorizontalAlignment.Right};
         ok.Click+=(_,_)=>{if(!string.IsNullOrWhiteSpace(input.Text))win.DialogResult=true;};box.Children.Add(ok);win.Content=box;win.Loaded+=(_,_)=>{input.Focus();input.SelectAll();};win.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape)win.Close();};
@@ -177,17 +268,23 @@ public partial class MainWindow : Window
         if(!ready)return;
         var song=audio.Current;
         MiniTitle.Text=TrackTitle.Text=song?.Name??"Wybierz utwór";MiniArtist.Text=TrackArtist.Text=song?.Artist??"";
-        Toggle.Content=audio.Playing?"Ⅱ":"▶";Toggle.IsEnabled=song!=null;Prev.IsEnabled=audio.CanPrev;Next.IsEnabled=audio.CanNext;
-        if(song?.Image!=artKey){artKey=song?.Image;LoadArt(artKey);}
+        TransportIcon.Data=(Geometry)FindResource(audio.Wanted?"PauseIcon":"PlayIcon");
+        string action=audio.Wanted?"Wstrzymaj":"Odtwórz";
+        Toggle.ToolTip=action;AutomationProperties.SetName(Toggle,action);
+        Toggle.IsEnabled=AddCurrentButton.IsEnabled=SaveCurrentButton.IsEnabled=song!=null;
+        Prev.IsEnabled=audio.CanPrev; Next.IsEnabled=audio.CanNext;
         if(system!=null){
             system.IsPlayEnabled=system.IsPauseEnabled=song!=null;system.IsNextEnabled=audio.CanNext;system.IsPreviousEnabled=audio.CanPrev;
-            system.PlaybackStatus=audio.Playing?MediaPlaybackStatus.Playing:song!=null?MediaPlaybackStatus.Paused:MediaPlaybackStatus.Stopped;
-            if(song!=null){
-                var d=system.DisplayUpdater;d.Type=MediaPlaybackType.Music;d.MusicProperties.Title=song.Name;d.MusicProperties.Artist=song.Artist;
-                if(Uri.TryCreate(song.Image,UriKind.Absolute,out var uri) && uri.Scheme=="https")d.Thumbnail=RandomAccessStreamReference.CreateFromUri(uri);else d.Thumbnail=null;
-                d.Update();
+            system.PlaybackStatus=audio.Playing?MediaPlaybackStatus.Playing:audio.Wanted?MediaPlaybackStatus.Changing:song!=null?MediaPlaybackStatus.Paused:MediaPlaybackStatus.Stopped;
+            if(song!=null && systemSong!=song){
+                var d=system.DisplayUpdater;
+                d.Type=MediaPlaybackType.Music;d.MusicProperties.Title=song.Name;d.MusicProperties.Artist=song.Artist;
+                if(artKey!=Catalog.CoverUrl(song.Image))d.Thumbnail=null;
+                d.Update();systemSong=song;
             }
         }
+        var image=song==null?null:Catalog.CoverUrl(song.Image);
+        if(artKey!=image){artKey=image;LoadArt(image);}
         Tick();UpdateTimer();
     }
     private void UpdateTimer(){if(ready && audio.Playing && WindowState!=WindowState.Minimized)timer.Start();else timer.Stop();}
@@ -195,28 +292,40 @@ public partial class MainWindow : Window
     {
         cover?.Cancel();Artwork.Source=MiniArt.Source=null;
         if(string.IsNullOrEmpty(source))return;
-        var run=CancellationTokenSource.CreateLinkedTokenSource(life.Token);cover=run;
+        using var run=CancellationTokenSource.CreateLinkedTokenSource(life.Token);
+        cover=run;
         try{
-            byte[] data;
-            if(Uri.TryCreate(source,UriKind.Absolute,out var uri)&&uri.Scheme=="https"){
-                using var response=await Catalog.Http.GetAsync(uri,System.Net.Http.HttpCompletionOption.ResponseHeadersRead,run.Token);
-                response.EnsureSuccessStatusCode();if(response.Content.Headers.ContentLength>8_000_000)return;
-                using var bounded=new MemoryStream();using var input=await response.Content.ReadAsStreamAsync(run.Token);
-                var buf=new byte[16384];int len;
-                while((len=await input.ReadAsync(buf,run.Token))>0){if(bounded.Length+len>8_000_000)return;bounded.Write(buf,0,len);}data=bounded.ToArray();
-            }else if(File.Exists(source)&&new FileInfo(source).Length<=12_000_000)data=await File.ReadAllBytesAsync(source,run.Token);
-            else return;
-            using var stream=new MemoryStream(data);var image=new BitmapImage();image.BeginInit();image.StreamSource=stream;image.CacheOption=BitmapCacheOption.OnLoad;image.DecodePixelWidth=176;image.EndInit();image.Freeze();
-            if(!run.IsCancellationRequested)Artwork.Source=MiniArt.Source=image;
-        }catch(Exception ex) when(ex is IOException or NotSupportedException or FormatException or OperationCanceledException or System.Net.Http.HttpRequestException){}
-        finally{if(cover==run)cover=null;run.Dispose();}
+            var path=await Covers.FileFor(source,run.Token);
+            if(path==null||run.IsCancellationRequested)return;
+            var bitmap=await Task.Run(()=>{
+                using var stream=File.OpenRead(path);
+                var img=new BitmapImage();img.BeginInit();img.StreamSource=stream;img.CacheOption=BitmapCacheOption.OnLoad;
+                img.DecodePixelWidth=176;img.EndInit();img.Freeze();return img;
+            },run.Token);
+            run.Token.ThrowIfCancellationRequested();
+            Artwork.Source=MiniArt.Source=bitmap;
+            if(system!=null){
+                var file=await Windows.Storage.StorageFile.GetFileFromPathAsync(path);
+                if(run.IsCancellationRequested)return;
+                system.DisplayUpdater.Thumbnail=RandomAccessStreamReference.CreateFromFile(file);
+                system.DisplayUpdater.Update();
+            }
+        }catch(Exception ex) when(ex is IOException or NotSupportedException or FormatException or OperationCanceledException
+            or System.Net.Http.HttpRequestException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException){}
+        finally{if(cover==run)cover=null;}
     }
     private void Tick()
     {
-        long duration=audio.Duration,pos=audio.Position;Seek.IsEnabled=duration>0;
-        if(!seeking)Seek.Value=duration>0?1000d*pos/duration:0;
-        static string Stamp(long ms)=>$"{ms/60000}:{ms/1000%60:00}";
-        Clock.Text=Stamp(pos)+" / "+Stamp(duration);
+        long duration=audio.Duration,pos=audio.Position;Seek.IsEnabled=audio.Seekable;
+        if(!seeking){updatingSeek=true;try{Seek.Value=duration>0?1000d*pos/duration:0;}finally{updatingSeek=false;}}
+        SetClock(pos,duration);
+    }
+    private void SetClock(long ms,long duration) => Clock.Text=$"{ms/60000}:{ms/1000%60:00} / {duration/60000}:{duration/1000%60:00}";
+    private void SeekToSlider()
+    {
+        if(!audio.Seekable)return;
+        long ms=(long)(Seek.Value*audio.Duration/1000);
+        audio.Seek(ms); SetClock(ms,audio.Duration);
     }
     private void NextSong(object s,RoutedEventArgs e)=>audio.Skip(1);
     private void Previous(object s,RoutedEventArgs e)=>audio.Skip(-1);
@@ -225,8 +334,12 @@ public partial class MainWindow : Window
     private void MiniUp(object s,MouseButtonEventArgs e){if(!Mini.IsMouseCaptured)return;var dx=e.GetPosition(Mini).X-miniStart.X;Mini.ReleaseMouseCapture();if(Math.Abs(dx)>40)audio.Skip(dx<0?1:-1);else Go(PlayerPage);}
     private void VolumeChanged(object s,RoutedPropertyChangedEventArgs<double> e){if(ready)audio.SetVolume((int)e.NewValue);}
     private void SeekDown(object s,MouseButtonEventArgs e)=>seeking=true;
-    private void SeekUp(object s,MouseButtonEventArgs e){if(seeking){seeking=false;audio.Seek((long)(Seek.Value*audio.Duration/1000));}}
-    private void SeekKey(object s,KeyEventArgs e){if(e.Key is Key.Left or Key.Right or Key.Home or Key.End)audio.Seek((long)(Seek.Value*audio.Duration/1000));}
+    private void SeekUp(object s,MouseButtonEventArgs e)=>CommitSeek();
+    private void CommitSeek(){if(seeking){seeking=false;SeekToSlider();}}
+    private void SeekChanged(object s,RoutedPropertyChangedEventArgs<double> e)
+    {
+        if(ready && !seeking && !updatingSeek)SeekToSlider();
+    }
     private void SetupSystem()
     {
         try{
@@ -234,7 +347,7 @@ public partial class MainWindow : Window
             system.IsEnabled=true;system.ButtonPressed+=(_,e)=>Dispatcher.InvokeAsync(()=>{
                 if(!ready)return;
                 switch(e.Button){case SystemMediaTransportControlsButton.Next:audio.Skip(1);break;case SystemMediaTransportControlsButton.Previous:audio.Skip(-1);break;
-                    case SystemMediaTransportControlsButton.Play:if(!audio.Playing)audio.Toggle();break;case SystemMediaTransportControlsButton.Pause:if(audio.Playing)audio.Toggle();break;}
+                    case SystemMediaTransportControlsButton.Play:audio.SetPlaying(true);break;case SystemMediaTransportControlsButton.Pause:audio.SetPlaying(false);break;}
             });
             system.PlaybackPositionChangeRequested+=(_,e)=>Dispatcher.InvokeAsync(()=>{if(ready)audio.Seek((long)e.RequestedPlaybackPosition.TotalMilliseconds);});
         }catch(System.Runtime.InteropServices.COMException){system=null;}
@@ -249,12 +362,14 @@ public partial class MainWindow : Window
     private void SavePreset(object s,RoutedEventArgs e){if(Prompt("Zapisz preset","Nazwa ustawienia") is {} name){if(defaults.ContainsKey(name)||name=="Ręcznie")name+=" (własny)";library.Presets[name]=library.Gains.ToArray();RefreshPresets();Preset.SelectedItem=name;library.Save();}}
     private void ResetEq(object s,RoutedEventArgs e){Preset.SelectedIndex=0;Preset.SelectedItem="Płasko";}
     private void EqSize(object s,SizeChangedEventArgs e){if(ready)DrawCurve();}
-    private Point BandPoint(int i)=>new(12+(EqCanvas.ActualWidth-24)*i/5,8+(12-library.Gains[i])*(EqCanvas.ActualHeight-16)/24);
+    private Point BandPoint(int i)=>new(EqCanvas.ActualWidth*(i+.5)/6,8+(12-library.Gains[i])*(EqCanvas.ActualHeight-16)/24);
     private void DrawCurve()
     {
         if(EqCanvas.ActualWidth<30)return;
         EqCanvas.Children.Clear();var ink=(Brush)FindResource("Mint");double h=EqCanvas.ActualHeight;
-        for(int i=0;i<6;i++){var pt=BandPoint(i);EqCanvas.Children.Add(new Line{X1=pt.X,X2=pt.X,Y1=6,Y2=h-6,Stroke=Brushes.DarkSlateGray,StrokeThickness=1});}
+        var grid=(Brush)FindResource("Line");
+        EqCanvas.Children.Add(new Line{X1=0,X2=EqCanvas.ActualWidth,Y1=h/2,Y2=h/2,Stroke=grid});
+        for(int i=0;i<6;i++){var pt=BandPoint(i);EqCanvas.Children.Add(new Line{X1=pt.X,X2=pt.X,Y1=6,Y2=h-6,Stroke=grid,StrokeThickness=1});}
         var geometry=new StreamGeometry();using(var ctx=geometry.Open()){
             var prev=BandPoint(0);ctx.BeginFigure(prev,false,false);
             for(int i=1;i<6;i++){var p=BandPoint(i);double mid=(prev.X+p.X)/2;ctx.BezierTo(new(mid,prev.Y),new(mid,p.Y),p,true,false);prev=p;}
@@ -263,8 +378,9 @@ public partial class MainWindow : Window
         for(int i=0;i<6;i++){var pt=BandPoint(i);var dot=new Ellipse{Width=12,Height=12,Fill=ink};Canvas.SetLeft(dot,pt.X-6);Canvas.SetTop(dot,pt.Y-6);EqCanvas.Children.Add(dot);}
         EqCanvas.Opacity=library.Eq?1:.5;
     }
-    private void EqDown(object s,MouseButtonEventArgs e){if(!ready)return;dragged=Math.Clamp((int)Math.Round((e.GetPosition(EqCanvas).X-12)*5/(EqCanvas.ActualWidth-24)),0,5);EqCanvas.CaptureMouse();ChangeBand(e.GetPosition(EqCanvas).Y);}
+    private void EqDown(object s,MouseButtonEventArgs e){if(!ready)return;dragged=Math.Clamp((int)Math.Round(e.GetPosition(EqCanvas).X*6/Math.Max(1,EqCanvas.ActualWidth)-.5),0,5);EqCanvas.CaptureMouse();ChangeBand(e.GetPosition(EqCanvas).Y);}
     private void EqMove(object s,MouseEventArgs e){if(dragged>=0)ChangeBand(e.GetPosition(EqCanvas).Y);}
     private void ChangeBand(double y){library.Gains[dragged]=Math.Clamp(Math.Round(12-(y-8)*24/(EqCanvas.ActualHeight-16)),-12,12);library.Eq=true;EqOn.IsChecked=true;Preset.SelectedIndex=0;audio.Equalize();DrawCurve();}
-    private void EqUp(object s,MouseButtonEventArgs e){if(dragged>=0){dragged=-1;EqCanvas.ReleaseMouseCapture();library.Save();}}
+    private void EqUp(object s,MouseButtonEventArgs e){if(EqCanvas.IsMouseCaptured)EqCanvas.ReleaseMouseCapture();}
+    private void EqLost(object s,MouseEventArgs e){if(dragged>=0){dragged=-1;library.Save();}}
 }

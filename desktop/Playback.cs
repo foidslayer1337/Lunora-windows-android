@@ -6,106 +6,203 @@ namespace Lunora;
 public sealed class Playback : IDisposable
 {
     private readonly Catalog catalog;
-    private readonly Dispatcher dispatcher;
-    private LibVLC? engine;
-    private MediaPlayer? player;
-    private bool equalizerApplied;
-    private CancellationTokenSource? active, warm;
-    private Task<StreamInfo>? prepared;
-    private Song? nextSong;
-    private DateTime preparedAt;
-    private List<Song> queue=[];
-    private int index=-1;
-    public Playlist? Owner { get; private set; }
-    public Song? Current => index>=0 && index<queue.Count ? queue[index] : null;
-    public bool CanNext => index+1<queue.Count;
-    public bool CanPrev => index>0;
-    public bool Playing => player?.IsPlaying==true;
-    public long Position => Math.Max(0,player?.Time??0);
-    public long Duration => Math.Max(0,player?.Length??0);
     private readonly Library library;
+    private readonly Dispatcher dispatcher;
+    private readonly Lazy<Task<LibVLC>> engine = new(() => Task.Run(() =>
+    {
+        Core.Initialize();
+        return new LibVLC("--no-video", "--no-spu", "--no-video-title-show", "--network-caching=350",
+            "--prefetch-buffer-size=128", "--prefetch-read-size=16384", "--adaptive-maxbuffer=8000");
+    }));
+    private MediaPlayer? player;
+    private Task retiring = Task.CompletedTask;
+    private CancellationTokenSource? active, warm;
+    private string? warmKey;
+    private long warmedAt;
+    private bool equalizerApplied, started, failed, disposed;
+    private List<Song> queue = [];
+    private int index = -1;
+    public Playlist? Owner { get; private set; }
+    public Song? Current { get; private set; }
+    public bool CanNext => Current != null && index + 1 < queue.Count;
+    public bool CanPrev => index > 0;
+    public bool Playing => player?.IsPlaying == true;
+    public bool Wanted { get; private set; }
+    public bool Seekable => player?.IsSeekable == true && Duration > 0;
+    public long Position => Math.Max(0, player?.Time ?? 0);
+    public long Duration => Math.Max(0, player?.Length ?? 0);
     public event Action? Changed;
     public event Action<string>? Message;
-    public Playback(Catalog catalog,Library library,Dispatcher dispatcher)
-    {
-        this.catalog=catalog;this.library=library;this.dispatcher=dispatcher;
 
-    }
-    public void Start(IReadOnlyList<Song> songs,int pos,Playlist? owner)
+    public Playback(Catalog catalog, Library library, Dispatcher dispatcher)
     {
-        if(pos<0||pos>=songs.Count)return;
-        Owner=owner;
-        if(owner?.Shuffle==true){
-            var others=songs.Where((_,i)=>i!=pos).ToArray();Random.Shared.Shuffle(others);
-            queue=[songs[pos],..others];Select(0);
-        }else{queue=songs.ToList();Select(pos);}
+        this.catalog = catalog;
+        this.library = library;
+        this.dispatcher = dispatcher;
+    }
+    public void Start(IReadOnlyList<Song> songs, int pos, Playlist? owner)
+    {
+        if (pos < 0 || pos >= songs.Count) return;
+        Owner = owner;
+        if (owner?.Shuffle == true)
+        {
+            var rest = songs.Where((_, i) => i != pos).ToArray();
+            Random.Shared.Shuffle(rest);
+            queue = [songs[pos], ..rest];
+            Select(0);
+        }
+        else { queue = songs.ToList(); Select(pos); }
     }
     public void Reorder(Playlist list)
     {
-        if(list!=Owner||Current==null)return;
-        if(list.Shuffle){var rest=queue.Skip(index+1).ToArray();Random.Shared.Shuffle(rest);queue=[..queue.Take(index+1),..rest];}
-        else {int pos=list.Songs.IndexOf(Current);if(pos<0)return;queue=list.Songs.ToList();index=pos;}
+        if (list != Owner || Current == null) return;
+        if (list.Shuffle)
+        {
+            var rest = queue.Skip(index + 1).ToArray();
+            Random.Shared.Shuffle(rest);
+            queue = [..queue.Take(index + 1), ..rest];
+        }
+        else
+        {
+            int pos = list.Songs.IndexOf(Current);
+            if (pos < 0) return;
+            queue = list.Songs.ToList();
+            index = pos;
+        }
+        PrepareNext();
+        Changed?.Invoke();
+    }
+    public void Sync(Playlist list)
+    {
+        if(list!=Owner || Current==null)return;
+        var remaining=list.Songs.ToHashSet();
+        if(!list.Shuffle && remaining.Contains(Current)){queue=list.Songs.ToList();index=queue.IndexOf(Current);}
+        else{
+            var prefix=queue.Take(index+1).ToList();
+            var tail=queue.Skip(index+1).Where(remaining.Contains).ToList();
+            var known=queue.ToHashSet();
+            tail.AddRange(list.Songs.Where(s=>!known.Contains(s)));
+            queue=[..prefix,..tail];
+        }
         PrepareNext();Changed?.Invoke();
     }
-    public void Skip(int step)=>Select(index+step);
-    private async void Select(int pos)
+    public void Skip(int step) => Select(index + step);
+    private void RetirePlayer()
     {
-        if(pos<0||pos>=queue.Count)return;
-        active?.Cancel();active?.Dispose();active=new();
-        var ct=active.Token;
-        if(Current is {} old)old.Playing=false;
-        var song=queue[pos];index=pos;song.Playing=true;
-        var prior=player;player=null;prior?.Dispose();
-        var useWarm=nextSong==song && prepared!=null && DateTime.UtcNow-preparedAt<TimeSpan.FromMinutes(4);
-        var task=useWarm?prepared:null;
-        var adopted=useWarm?warm:null;
-        if(useWarm){warm=null;prepared=null;nextSong=null;}else DropWarm();
-        using var cancelWarm=ct.Register(()=>adopted?.Cancel());
-        Changed?.Invoke();Message?.Invoke(song.Id.Length>0?"Łączenie z SoundCloud…":"");
-        try{
-            StreamInfo info;
-            try{info=task!=null?await task:await catalog.Resolve(song,ct);}
-            catch when(task!=null && !ct.IsCancellationRequested){info=await catalog.Resolve(song,ct);}
-            ct.ThrowIfCancellationRequested();
-            if(info.Image.Length>0)song.Image=info.Image;
-            if(engine==null){
-                Core.Initialize();
-                engine=new LibVLC("--no-video","--no-spu","--no-video-title-show","--network-caching=900");
-            }
-            using var media=song.FilePath.Length>0?new Media(engine,info.Url,FromType.FromPath):new Media(engine,new Uri(info.Url));
-            if(info.UserAgent.Length>0)media.AddOption(":http-user-agent="+info.UserAgent);
-            if(info.Referer.Length>0)media.AddOption(":http-referrer="+info.Referer);
-            var current=new MediaPlayer(engine);
-            player=current;equalizerApplied=false;current.Volume=library.Volume;
-            void Notify(Action fn)=>dispatcher.BeginInvoke(new Action(()=>{if(player==current)fn();}));
-            current.EndReached+=(_,_)=>Notify(()=>{if(CanNext)Skip(1);else{song.Playing=false;Changed?.Invoke();}});
-            current.Playing+=(_,_)=>Notify(()=>{song.Playing=true;Changed?.Invoke();});
-            current.Paused+=(_,_)=>Notify(()=>Changed?.Invoke());
-            current.EncounteredError+=(_,_)=>Notify(()=>{song.Playing=false;Message?.Invoke("Nie udało się odtworzyć nagrania.");Changed?.Invoke();});
-            Equalize();
-            if(!current.Play(media))throw new IOException("Nie udało się uruchomić odtwarzania.");
-            Message?.Invoke("");Changed?.Invoke();PrepareNext();
-        }catch(OperationCanceledException) when(ct.IsCancellationRequested){}
-        catch(Exception ex){if(!ct.IsCancellationRequested){song.Playing=false;Message?.Invoke(ex.Message);Changed?.Invoke();}}
-        finally{cancelWarm.Dispose();adopted?.Dispose();}
+        if (player is not {} previous) return;
+        player = null;
+        // libvlc_release can wait for network I/O; finish it off the dispatcher.
+        retiring = Task.Run(() => previous.Dispose());
     }
-    private void DropWarm(){warm?.Cancel();warm?.Dispose();warm=null;prepared=null;nextSong=null;}
-    private void PrepareNext()
+
+    private async void Select(int pos, bool mayRetry = true)
     {
+        if (disposed || pos < 0 || pos >= queue.Count) return;
+        var song = queue[pos];
+        var run = new CancellationTokenSource();
+        var ct = run.Token;
+        var address = catalog.Resolve(song, ct); // Join a speculative lookup before dropping its reference.
+        active?.Cancel(); active?.Dispose(); active = run;
         DropWarm();
-        if(!CanNext||queue[index+1].Id.Length==0)return;
-        warm=new();nextSong=queue[index+1];preparedAt=DateTime.UtcNow;
-        prepared=catalog.Resolve(nextSong,warm.Token);
-        _=prepared.ContinueWith(t=>{_=t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
+        if (Current != null) { Current.Playing = false; Current.Current = false; }
+        RetirePlayer();
+        index = pos; Current = song; Wanted = true; failed = started = false; equalizerApplied = false;
+        song.Current = true; song.Playing = true;
+        var decoder = engine.Value;
+        Changed?.Invoke();
+        Message?.Invoke(song.Id.Length > 0 ? "Łączenie z SoundCloud…" : "");
+        try
+        {
+            var info = await address;
+            ct.ThrowIfCancellationRequested();
+            var vlc = await decoder;
+            await retiring;
+            ct.ThrowIfCancellationRequested();
+            if (info.Image.Length > 0) song.Image = info.Image;
+            using var media = song.FilePath.Length > 0 ? new Media(vlc, info.Url, FromType.FromPath) : new Media(vlc, new Uri(info.Url));
+            if (info.UserAgent.Length > 0) media.AddOption(":http-user-agent=" + info.UserAgent);
+            if (info.Referer.Length > 0) media.AddOption(":http-referrer=" + info.Referer);
+            var current = new MediaPlayer(vlc);
+            player = current;
+            current.Media = media;
+            current.Volume = library.Volume;
+            void Notify(Action fn) => dispatcher.BeginInvoke(new Action(() => { if (!disposed && player == current) fn(); }));
+            current.EndReached += (_, _) => Notify(() =>
+            {
+                if (CanNext) Skip(1);
+                else { Wanted = false; song.Playing = false; Changed?.Invoke(); }
+            });
+            current.Playing += (_, _) => Notify(() =>
+            {
+                if (!Wanted) current.SetPause(true);
+                else { Message?.Invoke(""); PrepareNext(); }
+                Changed?.Invoke();
+            });
+            current.Paused += (_, _) => Notify(() => Changed?.Invoke());
+            long length = 0;
+            int nearEnd = 0;
+            current.LengthChanged += (_, e) => Interlocked.Exchange(ref length, e.Length);
+            current.TimeChanged += (_, e) =>
+            {
+                long duration = Interlocked.Read(ref length);
+                if (duration > 0 && duration - e.Time <= 8000 && Interlocked.Exchange(ref nearEnd, 1) == 0) Notify(PrepareNext);
+            };
+            current.EncounteredError += (_, _) => Notify(() =>
+            {
+                catalog.Invalidate(song, info);
+                if (mayRetry && Wanted && song.Id.Length > 0) Select(index, false);
+                else Fail("Nie udało się odtworzyć nagrania.");
+            });
+            Equalize();
+            if (Wanted) StartPrepared();
+            Changed?.Invoke();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex) { if (!ct.IsCancellationRequested) Fail(ex.Message); }
     }
-    public void Toggle()
+    private void Fail(string message)
     {
-        if(Current==null)return;
-        if(player==null||player.State is VLCState.Ended or VLCState.Error)Select(index);
-        else if(player.IsPlaying)player.SetPause(true);else player.SetPause(false);
+        failed = true; Wanted = false;
+        if (Current != null) Current.Playing = false;
+        Message?.Invoke(message);
+        Changed?.Invoke();
     }
-    public void Seek(long ms){if(player?.IsSeekable==true)player.Time=Math.Clamp(ms,0,Duration);}
-    public void SetVolume(int v){library.Volume=v;if(player!=null)player.Volume=v;}
+    private void StartPrepared()
+    {
+        if (player == null) return;
+        if (started) player.SetPause(false);
+        else if (!(started = player.Play())) throw new IOException("Nie udało się uruchomić odtwarzania.");
+    }
+    public void Preview(Song? song) { if (!Wanted) Warm(song); }
+    private void PrepareNext() { if (Wanted) Warm(CanNext ? queue[index + 1] : null); }
+    private void DropWarm()
+    {
+        warm?.Cancel();
+        warm = null; warmKey = null;
+    }
+    private async void Warm(Song? song)
+    {
+        if (song == null || song.Id.Length == 0) { DropWarm(); return; }
+        if (warmKey == song.Key && Environment.TickCount64 - warmedAt < 220_000) return;
+        DropWarm();
+        var run = new CancellationTokenSource();
+        warm = run; warmKey = song.Key; warmedAt = Environment.TickCount64;
+        try { await catalog.Resolve(song, run.Token); }
+        catch (Exception) { if (warm == run) warmKey = null; }
+        finally { if (warm == run) warm = null; run.Dispose(); }
+    }
+    public void SetPlaying(bool play)
+    {
+        if (Current == null) return;
+        if (play && (failed || player?.State == VLCState.Ended)) { Select(index); return; }
+        Wanted = play; Current.Playing = play;
+        if (!play) { if (Playing) player!.SetPause(true); Message?.Invoke(""); }
+        else { try { StartPrepared(); } catch (Exception ex) { Fail(ex.Message); return; } }
+        Changed?.Invoke();
+    }
+    public void Toggle() => SetPlaying(!Wanted);
+    public void Seek(long ms) { if (Seekable) player!.Time = Math.Clamp(ms, 0, Duration); }
+    public void SetVolume(int v) { library.Volume = Math.Clamp(v, 0, 100); if (player != null) player.Volume = library.Volume; }
     public static readonly int[] Frequencies=[60,150,400,1000,2400,15000];
     public void Equalize()
     {
@@ -126,5 +223,11 @@ public sealed class Playback : IDisposable
         player.SetEqualizer(eq);
         equalizerApplied=true;
     }
-    public void Dispose(){active?.Cancel();DropWarm();var old=player;player=null;old?.Dispose();engine?.Dispose();active?.Dispose();}
+    public void Dispose()
+    {
+        disposed = true; active?.Cancel(); DropWarm(); RetirePlayer();
+        retiring.GetAwaiter().GetResult();
+        if (engine.IsValueCreated && engine.Value.Status != TaskStatus.Faulted) engine.Value.GetAwaiter().GetResult().Dispose();
+        active?.Dispose();
+    }
 }

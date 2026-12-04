@@ -1,45 +1,159 @@
-<Window x:Class="Lunora.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Lunora" Width="1000" Height="700" MinWidth="740" MinHeight="540" UseLayoutRounding="True" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" WindowStartupLocation="CenterScreen" Foreground="#F6FAFF">
-<Window.Background><SolidColorBrush Color="#121616"/></Window.Background>
-<Window.Resources>
- <DrawingImage x:Key="Mark"><DrawingImage.Drawing><DrawingGroup><GeometryDrawing Brush="#18363D" Geometry="M 0,0 H 108 V 108 H 0 Z"/><GeometryDrawing Brush="#C2FFE6" Geometry="M61,24 C40,27 34,46 41,61 C48,76 65,78 82,67 C72,86 48,89 32,76 C14,61 18,36 36,26 C43,22 54,21 61,24 Z"/><GeometryDrawing Brush="#ABDCFF" Geometry="M60,42 L80,37 L80,56 C80,63 69,66 68,60 C67,55 72,51 76,52 L76,44 L64,48 L64,64 C64,71 52,72 52,66 C52,60 56,58 60,59 Z"/></DrawingGroup></DrawingImage.Drawing></DrawingImage>
- <DataTemplate x:Key="SongRow"><Grid Margin="8,6"><Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions><TextBlock x:Name="Signal" Foreground="{StaticResource Mint}" Text="♪" Opacity=".4"/><TextBlock x:Name="TrackName" Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" Margin="0,0,20,0"/><TextBlock Grid.Column="2" Text="{Binding Artist}" Foreground="#B6C5CF"/></Grid><DataTemplate.Triggers><DataTrigger Binding="{Binding Playing}" Value="True"><Setter TargetName="TrackName" Property="Foreground" Value="{StaticResource Mint}"/><Setter TargetName="Signal" Property="Text" Value="▶"/><Setter TargetName="Signal" Property="Opacity" Value="1"/></DataTrigger></DataTemplate.Triggers></DataTemplate>
-</Window.Resources>
-<Grid Margin="18"><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<DockPanel Margin="0,8,16,0">
-<StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4,0,0,32"><Image Source="{StaticResource Mark}" Width="34" Height="34"/><TextBlock Margin="8,0,0,0" Text="Lunora" FontSize="23" FontWeight="SemiBold"/></StackPanel>
-<Button DockPanel.Dock="Bottom" Content="＋  Pliki audio" Click="OpenFiles" Margin="0,8,0,0" ToolTip="Otwórz pliki z komputera"/>
-<StackPanel><Button Name="SearchTab" Style="{StaticResource SideLink}" AutomationProperties.Name="Szukaj" Click="PageClick"><StackPanel Orientation="Horizontal"><Path Width="18" Height="18" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" Data="M 13,7 A 6,6 0 1 1 1,7 A 6,6 0 1 1 13,7 M 11.5,11.5 L 17,17"/><TextBlock Margin="12,0,0,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Text="Szukaj"/></StackPanel></Button>
-<Button Name="LibraryTab" Style="{StaticResource SideLink}" AutomationProperties.Name="Biblioteka" Click="PageClick"><StackPanel Orientation="Horizontal"><Path Width="18" Height="18" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" Data="M 2,2 V 16 M 6,2 V 16 M 10,2 L 15,16"/><TextBlock Margin="12,0,0,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Text="Biblioteka"/></StackPanel></Button>
-<Button Name="PlayerTab" Style="{StaticResource SideLink}" AutomationProperties.Name="Odtwarzacz" Click="PageClick"><StackPanel Orientation="Horizontal"><Path Width="18" Height="18" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" Data="M 2,7 V 11 M 6,3 V 15 M 10,1 V 17 M 14,5 V 13"/><TextBlock Margin="12,0,0,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Text="Odtwarzacz"/></StackPanel></Button></StackPanel></DockPanel>
-<Border Grid.Column="1" Background="#1B2020" CornerRadius="16" BorderBrush="#343B39" BorderThickness="1" Padding="20">
-<Grid>
-<Grid Name="SearchPage"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-<Border CornerRadius="12" ClipToBounds="True" Margin="0,0,0,12">
-<Border.Background><LinearGradientBrush StartPoint="0,1" EndPoint="1,0"><GradientStop Color="#1C3936"/><GradientStop Color="#39585A" Offset=".65"/><GradientStop Color="#646385" Offset="1"/></LinearGradientBrush></Border.Background>
-<Grid Height="100" ClipToBounds="True"><Canvas Width="158" HorizontalAlignment="Right" IsHitTestVisible="False" Opacity=".8"><Ellipse Canvas.Top="-45" Width="184" Height="184" Stroke="#859AAB" Fill="#313F50"/><Ellipse Canvas.Left="8" Canvas.Top="-37" Width="168" Height="168" Stroke="#607786"/><Ellipse Canvas.Left="17" Canvas.Top="-28" Width="150" Height="150" Stroke="#627A88"/><Ellipse Canvas.Left="26" Canvas.Top="-19" Width="132" Height="132" Stroke="#627A88"/><Ellipse Canvas.Left="62" Canvas.Top="17" Width="60" Height="60" Fill="#ADDEC5"/><Ellipse Canvas.Left="88" Canvas.Top="43" Width="8" Height="8" Fill="#203935"/></Canvas><TextBlock Text="Szukaj" FontSize="35" FontWeight="SemiBold" Margin="20,0" VerticalAlignment="Center"/></Grid></Border>
-<DockPanel Grid.Row="1" Margin="0,0,0,14"><Button Name="RunSearch" Style="{StaticResource AccentAction}" DockPanel.Dock="Right" Content="Szukaj" Click="SearchClick" Margin="8,0,0,0"/><Grid><TextBox Name="Query" MaxLength="200" AutomationProperties.Name="Artysta, utwór lub link Spotify" ToolTip="Artysta, utwór lub link Spotify" KeyDown="QueryKey"/><TextBlock IsHitTestVisible="False" Text="Artysta, utwór lub link Spotify" Margin="12,0" Foreground="#A7B4AF"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=Query}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Grid></DockPanel>
-<ListBox Name="Results" Grid.Row="2" ItemTemplate="{StaticResource SongRow}" MouseDoubleClick="PlayRow" KeyDown="RowKey" AutomationProperties.Name="Wyniki SoundCloud"/></Grid>
-<Grid Name="LibraryPage" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-<TextBlock Name="LibraryTitle" Text="Biblioteka" FontSize="34" FontWeight="SemiBold" Margin="0,0,0,12"/>
-<WrapPanel Name="ShelfTools" Grid.Row="1" Margin="0,0,0,12"><Button Content="＋ Nowa playlista" Style="{StaticResource AccentAction}" Click="NewList"/><Button Content="Import ze Spotify" Click="ImportClick"/></WrapPanel>
-<ListBox Grid.Row="2" Name="Shelf" MouseDoubleClick="OpenPlaylist" KeyDown="ShelfKey" AutomationProperties.Name="Playlisty"><ListBox.ItemTemplate><DataTemplate><DockPanel Margin="6"><Border DockPanel.Dock="Left" Background="#2D4035" CornerRadius="8" Width="36" Height="36" Margin="0,0,12,0"><Path HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="#B8EECA" StrokeThickness="1.6" Data="M0,1 H15 M0,6 H15 M0,11 H10"/></Border><TextBlock DockPanel.Dock="Right" Foreground="#A9C3BF" Text="{Binding Songs.Count,StringFormat='{}{0} utw.'}"/><TextBlock Text="{Binding Name}" FontSize="18"/></DockPanel></DataTemplate></ListBox.ItemTemplate></ListBox>
-<WrapPanel Name="DetailTools" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,10"><Button Content="‹ Playlisty" Click="BackShelf"/><CheckBox Name="Shuffle" Content="Losowo" Click="ShuffleChanged"/><Button Content="Zmień nazwę" Click="RenameList"/><Button Content="＋ Aktualny utwór" Click="SaveCurrent"/></WrapPanel>
-<Grid Name="Detail" Grid.Row="2" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><ListBox Name="Tracks" ItemTemplate="{StaticResource SongRow}" MouseDoubleClick="PlayRow" KeyDown="RowKey" AutomationProperties.Name="Utwory playlisty"/><Expander Name="MissPanel" Grid.Row="1" Foreground="White"><ListBox Name="Misses" MaxHeight="110" MouseDoubleClick="OpenOriginal"/></Expander></Grid>
-</Grid>
-<ScrollViewer Name="PlayerPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"><StackPanel>
-<TextBlock Text="Odtwarzacz" FontSize="34" FontWeight="SemiBold" Margin="0,0,0,12"/>
-<Border Background="{StaticResource Glass}" CornerRadius="13" Padding="14" BorderBrush="#495A52" BorderThickness="1">
-<DockPanel><Grid DockPanel.Dock="Left" Width="108" Height="108" Margin="0,0,18,0"><Image Source="{StaticResource Mark}"/><Image Name="Artwork" Stretch="UniformToFill"/></Grid><StackPanel VerticalAlignment="Center"><TextBlock Name="TrackTitle" Text="Wybierz utwór" FontSize="22" FontWeight="SemiBold"/><TextBlock Name="TrackArtist" Foreground="#B8CCCE" Margin="0,4"/><Button Content="Dodaj do playlisty" HorizontalAlignment="Left" Click="AddCurrent"/></StackPanel></DockPanel></Border>
-<DockPanel Margin="0,20,0,8"><CheckBox DockPanel.Dock="Right" Name="EqOn" Content="Włączony" Click="EqChanged"/><TextBlock Text="Korektor dźwięku" FontSize="20"/></DockPanel>
-<WrapPanel Margin="0,0,0,10"><ComboBox Name="Preset" MinWidth="135" SelectionChanged="PresetChanged"/><Button Content="Zapisz preset" Margin="8,0" Click="SavePreset"/><Button Content="Wyzeruj" Click="ResetEq"/></WrapPanel>
-<Border CornerRadius="14" Background="#181E1C" Padding="10"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="104"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><TextBlock Text="+12 dB" Foreground="#AAC4BC" FontSize="11"/><Canvas Grid.Row="1" Name="EqCanvas" Background="Transparent" SizeChanged="EqSize" MouseLeftButtonDown="EqDown" MouseMove="EqMove" MouseLeftButtonUp="EqUp"/><TextBlock Grid.Row="2" Text="−12 dB" Foreground="#AAC4BC" FontSize="11"/></Grid></Border>
-<UniformGrid Name="Bands" Columns="6" Margin="0,4,0,0"/></StackPanel></ScrollViewer>
-</Grid></Border></Grid>
-<DockPanel Grid.Row="1" Margin="2,6" LastChildFill="True"><Button Name="CancelImport" DockPanel.Dock="Right" Content="Zatrzymaj import" Visibility="Collapsed" Click="StopImport"/><TextBlock Name="Status" FontSize="12" Foreground="#C4D5D5" TextWrapping="Wrap" MaxHeight="38"/></DockPanel>
-<Border Grid.Row="2" Background="#232A28" BorderBrush="#425149" BorderThickness="1" CornerRadius="15" Padding="15,12">
-<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
-<DockPanel Name="Mini" Background="Transparent" MouseLeftButtonDown="MiniDown" MouseLeftButtonUp="MiniUp"><Grid DockPanel.Dock="Left" Width="42" Height="42" Margin="0,0,10,0"><Image Source="{StaticResource Mark}"/><Image Name="MiniArt" Stretch="UniformToFill"/></Grid><StackPanel VerticalAlignment="Center"><TextBlock Name="MiniTitle" FontSize="16" FontWeight="SemiBold" Text="Wybierz utwór"/><TextBlock Name="MiniArtist" Foreground="#B7C7CA" FontSize="12"/></StackPanel></DockPanel>
-<StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0"><Button Name="Prev" Content="⏮" ToolTip="Poprzedni" Click="Previous"/><Button Name="Toggle" Style="{StaticResource AccentAction}" MinWidth="52" Content="▶" ToolTip="Odtwórz / pauza" Click="TogglePlay"/><Button Name="Next" Content="⏭" ToolTip="Następny" Click="NextSong"/></StackPanel>
-<Grid Grid.Column="2"><Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions><Slider Name="Seek" Maximum="1000" IsMoveToPointEnabled="True" PreviewMouseLeftButtonDown="SeekDown" PreviewMouseLeftButtonUp="SeekUp" KeyUp="SeekKey" AutomationProperties.Name="Pozycja utworu"/><DockPanel Grid.Row="1"><TextBlock Name="Clock" FontSize="11" Foreground="#CCDADA"/><Slider Name="Volume" Minimum="0" Maximum="100" Width="76" HorizontalAlignment="Right" ValueChanged="VolumeChanged" AutomationProperties.Name="Głośność"/></DockPanel></Grid>
-</Grid></Border></Grid></Window>
+<Window x:Class="Lunora.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Lunora" Width="1080" Height="730"
+    MinWidth="780" MinHeight="555" WindowStartupLocation="CenterScreen" UseLayoutRounding="True"
+    Background="#151A18" Foreground="{StaticResource Ink}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
+    PreviewKeyDown="WindowKeys">
+  <Window.Resources>
+    <DrawingImage x:Key="Mark"><DrawingImage.Drawing><DrawingGroup><GeometryDrawing Brush="#18363D" Geometry="M 0,0 H 108 V 108 H 0 Z"/><GeometryDrawing Brush="#C2FFE6" Geometry="M61,24 C40,27 34,46 41,61 C48,76 65,78 82,67 C72,86 48,89 32,76 C14,61 18,36 36,26 C43,22 54,21 61,24 Z"/><GeometryDrawing Brush="#ABDCFF" Geometry="M60,42 L80,37 L80,56 C80,63 69,66 68,60 C67,55 72,51 76,52 L76,44 L64,48 L64,64 C64,71 52,72 52,66 C52,60 56,58 60,59 Z"/></DrawingGroup></DrawingImage.Drawing></DrawingImage>
+    <Geometry x:Key="PlayIcon">M 5,2 L 18,10 L 5,18 Z</Geometry>
+    <Geometry x:Key="PauseIcon">M 4,2 H 8 V 18 H 4 Z M 12,2 H 16 V 18 H 12 Z</Geometry>
+    <Geometry x:Key="NextIcon">M 3,3 L 13,10 L 3,17 Z M 15,3 H 17 V 17 H 15 Z</Geometry>
+    <Geometry x:Key="PrevIcon">M 17,3 L 7,10 L 17,17 Z M 3,3 H 5 V 17 H 3 Z</Geometry>
+    <Geometry x:Key="MoreIcon">M 2,10 A 1.5,1.5 0 1 1 5,10 A 1.5,1.5 0 1 1 2,10 Z M 9,10 A 1.5,1.5 0 1 1 12,10 A 1.5,1.5 0 1 1 9,10 Z M 16,10 A 1.5,1.5 0 1 1 19,10 A 1.5,1.5 0 1 1 16,10 Z</Geometry>
+    <Geometry x:Key="SearchIcon">M 14.5,8 A 6.5,6.5 0 1 1 1.5,8 A 6.5,6.5 0 1 1 14.5,8 M 12.8,12.7 L 19,19</Geometry>
+    <Geometry x:Key="LibraryIcon">M 3,3 V 18 M 8,3 V 18 M 12,4 L 17,18</Geometry>
+    <Geometry x:Key="PlayerIcon">M 2,8 V 12 M 6.5,4 V 16 M 11,1 V 19 M 15.5,5 V 15 M 20,8 V 12</Geometry>
+    <Geometry x:Key="FilesIcon">M 1,16 V 4 Q 1,3 3,3 H 8 L 10,6 H 18 Q 19,6 19,8 V 16 Q 19,18 17,18 H 3 Q 1,18 1,16 Z</Geometry>
+    <Geometry x:Key="VolumeIcon">M 1,8 H 5 L 10,4 V 16 L 5,12 H 1 Z M 13,7 Q 16,10 13,13 M 16,4 Q 22,10 16,16</Geometry>
+    <Geometry x:Key="DiscIcon">M19,10 A9,9 0 1 1 1,10 A9,9 0 1 1 19,10 Z M12,10 A2,2 0 1 1 8,10 A2,2 0 1 1 12,10 Z</Geometry>
+    <Geometry x:Key="ChevronIcon">M 7,3 L 14,10 L 7,17</Geometry>
+    <Geometry x:Key="BackIcon">M 13,3 L 6,10 L 13,17</Geometry>
+    <Geometry x:Key="PlusIcon">M 10,2 V 18 M 2,10 H 18</Geometry>
+    <DataTemplate x:Key="SongRow">
+      <Grid MinHeight="48" Margin="4,0">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="5*"/><ColumnDefinition Width="3*"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
+        <Button Style="{StaticResource IconAction}" Name="RowPlay" Width="34" Height="34" MinHeight="0" Padding="10" Click="RowPlayClick"
+            AutomationProperties.Name="{Binding Name, StringFormat='Odtwórz {0}'}" ToolTip="Odtwórz"><Path  Name="RowGlyph" Width="12" Height="12" Stretch="Uniform" Data="{StaticResource PlayIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" IsHitTestVisible="False"/></Button>
+        <TextBlock Name="TrackName" Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" Margin="9,0,16,0"/>
+        <TextBlock Grid.Column="2" Text="{Binding Artist}" Foreground="{StaticResource Muted}" Margin="0,0,8,0"/>
+        <Button Grid.Column="3" Name="RowOptions" Style="{StaticResource IconAction}" ToolTip="Opcje utworu" AutomationProperties.Name="Opcje utworu" Click="RowMenuClick"><Path  Width="17" Height="17" Stretch="Uniform" Data="{StaticResource MoreIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" IsHitTestVisible="False"/></Button>
+      </Grid>
+      <DataTemplate.Triggers><DataTrigger Binding="{Binding Current}" Value="True">
+        <Setter TargetName="TrackName" Property="Foreground" Value="{StaticResource Mint}"/>
+        <Setter TargetName="RowPlay" Property="Foreground" Value="{StaticResource Mint}"/>
+        <Setter TargetName="RowPlay" Property="Background" Value="#344936"/>
+      </DataTrigger><DataTrigger Binding="{Binding Playing}" Value="True"><Setter TargetName="RowGlyph" Property="Data" Value="{StaticResource PauseIcon}"/><Setter TargetName="RowPlay" Property="ToolTip" Value="Wstrzymaj"/><Setter TargetName="RowPlay" Property="AutomationProperties.Name" Value="Wstrzymaj odtwarzanie"/></DataTrigger></DataTemplate.Triggers>
+    </DataTemplate>
+    <DataTemplate x:Key="PlaylistRow">
+      <Button Style="{StaticResource Quiet}" Padding="7,5" HorizontalContentAlignment="Stretch" Click="PlaylistClick"
+          AutomationProperties.Name="{Binding Name, StringFormat='Otwórz playlistę {0}'}">
+        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="48"/><ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="22"/></Grid.ColumnDefinitions>
+          <Border Width="38" Height="38" CornerRadius="10" Background="#2D4032" HorizontalAlignment="Left"><Path  Width="20" Height="20" Stretch="Uniform" Data="{StaticResource DiscIcon}" Stroke="{StaticResource Mint}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False"/></Border>
+          <TextBlock Grid.Column="1" Foreground="{StaticResource Ink}" Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Margin="0,0,12,0"/>
+          <TextBlock Grid.Column="2" Text="{Binding Songs.Count,StringFormat='{}{0} utw.'}" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" Margin="0,0,12,0"/>
+          <Path Grid.Column="3" Width="10" Height="10" Stretch="Uniform" Data="{StaticResource ChevronIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False"/>
+        </Grid>
+      </Button>
+    </DataTemplate>
+  </Window.Resources>
+  <Grid>
+    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="174"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Border Background="#191F1C" BorderBrush="#2D3530" BorderThickness="0,0,1,0" Padding="13,21,13,16">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,0,0,32">
+            <Border Width="36" Height="36" Background="#213B32" CornerRadius="10"><Image Source="{StaticResource Mark}" Width="29" Height="29"/></Border>
+            <TextBlock Text="Lunora" FontSize="23" FontWeight="SemiBold" Margin="10,0,0,0"/>
+          </StackPanel>
+          <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
+            <Button Name="FilesNav" Style="{StaticResource Nav}" Click="OpenFiles" AutomationProperties.Name="Pliki audio"><StackPanel Orientation="Horizontal"><Path  Width="18" Height="18" Stretch="Uniform" Data="{StaticResource FilesIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False"/><TextBlock Text="Pliki audio" Margin="12,0,0,0"/></StackPanel></Button>
+          </Border>
+          <StackPanel><Button Name="SearchTab" Style="{StaticResource Nav}" Click="PageClick" AutomationProperties.Name="Szukaj"><StackPanel Orientation="Horizontal"><Path  Width="18" Height="18" Stretch="Uniform" Data="{StaticResource SearchIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False"/><TextBlock Text="Szukaj" Margin="12,0,0,0"/></StackPanel></Button>
+            <Button Name="LibraryTab" Style="{StaticResource Nav}" Click="PageClick" AutomationProperties.Name="Biblioteka"><StackPanel Orientation="Horizontal"><Path  Width="18" Height="18" Stretch="Uniform" Data="{StaticResource LibraryIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False"/><TextBlock Text="Biblioteka" Margin="12,0,0,0"/></StackPanel></Button>
+            <Button Name="PlayerTab" Style="{StaticResource Nav}" Click="PageClick" AutomationProperties.Name="Odtwarzacz"><StackPanel Orientation="Horizontal"><Path  Width="18" Height="18" Stretch="Uniform" Data="{StaticResource PlayerIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False"/><TextBlock Text="Odtwarzacz" Margin="12,0,0,0"/></StackPanel></Button></StackPanel>
+        </DockPanel>
+      </Border>
+      <Grid Grid.Column="1" Margin="24,22,24,12">
+        <Grid Name="SearchPage"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <Border CornerRadius="17" BorderThickness="1" BorderBrush="#3F5247" Padding="20,17,20,19">
+            <Border.Background><ImageBrush ImageSource="Assets/Studio.jpg" Stretch="UniformToFill" AlignmentX="Right" AlignmentY="Center"/></Border.Background>
+            <Grid><Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <TextBlock Text="Szukaj muzyki" FontSize="38" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,2,0,20" Foreground="#F6FAEE"/>
+              <Grid Grid.Row="1" MaxWidth="512" HorizontalAlignment="Stretch"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid Margin="0,0,7,0"><TextBox Name="Query" MaxLength="200" Height="40" Background="#F11A201D" Padding="36,6,9,6" KeyDown="QueryKey" AutomationProperties.Name="Artysta, utwór lub link Spotify"/>
+                  <Path HorizontalAlignment="Left" Margin="12,0,0,0" Width="15" Height="15" Stretch="Uniform" Data="{StaticResource SearchIcon}" Stroke="{StaticResource Muted}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False"/>
+                  <TextBlock Name="QueryHint" Text="Utwór, wykonawca lub link Spotify" Foreground="{StaticResource Muted}" Margin="37,0,10,0" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=Query}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                </Grid>
+                <Button Name="RunSearch" Grid.Column="1" Style="{StaticResource Primary}" Content="Szukaj" Click="SearchClick" Padding="18,7"/>
+              </Grid>
+            </Grid>
+          </Border>
+          <Grid Grid.Row="1" Margin="0,20,0,0"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+            <DockPanel Margin="2,0,0,10"><TextBlock Name="SectionCount" DockPanel.Dock="Right" Foreground="{StaticResource Muted}" FontSize="12"/><TextBlock Name="SearchHeading" Text="Twoje playlisty" FontSize="20" FontWeight="SemiBold"/></DockPanel>
+            <ListBox Name="Results" Grid.Row="1" Visibility="Collapsed" ItemTemplate="{StaticResource SongRow}" MouseDoubleClick="PlayRow" KeyDown="RowKey" SelectionChanged="CandidateChanged" AutomationProperties.Name="Wyniki SoundCloud"/>
+            <ListBox Name="HomeLists" Grid.Row="1" ItemTemplate="{StaticResource PlaylistRow}" KeyDown="ShelfKey" AutomationProperties.Name="Twoje playlisty"/>
+            <Border Name="HomeEmpty" Grid.Row="1" Visibility="Collapsed" Background="#1D2521" BorderBrush="#333F37" BorderThickness="1" CornerRadius="12" Padding="16" VerticalAlignment="Top">
+              <DockPanel><Button DockPanel.Dock="Right" Content="Utwórz playlistę" Click="NewList"/><TextBlock Text="Brak zapisanych playlist" Foreground="{StaticResource Muted}" Margin="0,0,10,0"/></DockPanel>
+            </Border>
+          </Grid>
+        </Grid>
+        <Grid Name="LibraryPage" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+          <TextBlock Name="LibraryTitle" Text="Biblioteka" Style="{StaticResource Heading}" Margin="0,0,0,14"/>
+          <WrapPanel Name="ShelfTools" Grid.Row="1" Margin="0,0,0,12"><Button Content="Nowa playlista" Style="{StaticResource Primary}" Click="NewList" Margin="0,0,8,3"/><Button Content="Import ze Spotify" Click="ImportClick" Margin="0,0,0,3"/></WrapPanel>
+          <ListBox Grid.Row="2" Name="Shelf" ItemTemplate="{StaticResource PlaylistRow}" KeyDown="ShelfKey" AutomationProperties.Name="Playlisty"/>
+          <TextBlock Name="ShelfEmpty" Grid.Row="2" VerticalAlignment="Top" Margin="2,12" Foreground="{StaticResource Muted}" Text="Brak zapisanych playlist" Visibility="Collapsed" IsHitTestVisible="False"/>
+          <WrapPanel Name="DetailTools" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,10">
+            <Button Content="‹  Playlisty" Click="BackShelf" Margin="0,0,7,4"/>
+            <CheckBox Name="Shuffle" Content="Losowo" Click="ShuffleChanged" Margin="4,0,14,4"/>
+            <Button Content="Zmień nazwę" Click="RenameList" Margin="0,0,7,4"/>
+            <Button Name="SaveCurrentButton" Content="Dodaj grany utwór" Click="SaveCurrent" Margin="0,0,0,4"/>
+          </WrapPanel>
+          <Grid Name="Detail" Grid.Row="2" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <ListBox Name="Tracks" ItemTemplate="{StaticResource SongRow}" MouseDoubleClick="PlayRow" KeyDown="RowKey" SelectionChanged="CandidateChanged" AutomationProperties.Name="Utwory playlisty"/>
+            <TextBlock Name="NoTracks" Text="Playlista jest pusta" VerticalAlignment="Top" Margin="4,12" Foreground="{StaticResource Muted}" IsHitTestVisible="False"/>
+            <Expander Name="MissPanel" Grid.Row="1" Foreground="{StaticResource Muted}"><ListBox Name="Misses" MaxHeight="100" MouseDoubleClick="OpenOriginal"/></Expander>
+          </Grid>
+        </Grid>
+        <ScrollViewer Name="PlayerPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel><TextBlock Text="Odtwarzacz" Style="{StaticResource Heading}" Margin="0,0,0,14"/>
+            <Border Background="#223028" CornerRadius="14" BorderBrush="#38483C" BorderThickness="1" Padding="14">
+              <DockPanel><Grid DockPanel.Dock="Left" Width="84" Height="84" Margin="0,0,16,0"><Image Source="{StaticResource Mark}"/><Image Name="Artwork" Stretch="UniformToFill"/></Grid>
+                <StackPanel VerticalAlignment="Center"><TextBlock Name="TrackTitle" FontSize="22" FontWeight="SemiBold" Text="Wybierz utwór"/><TextBlock Name="TrackArtist" Foreground="{StaticResource Muted}" Margin="0,1,0,6"/>
+                  <Button Name="AddCurrentButton" Click="AddCurrent" Content="Dodaj do playlisty" Padding="10,3" MinHeight="26" FontSize="12" HorizontalAlignment="Left"/></StackPanel>
+              </DockPanel>
+            </Border>
+            <Border Background="#1D2520" CornerRadius="14" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="16" Margin="0,12,0,0">
+              <StackPanel>
+                <DockPanel><CheckBox DockPanel.Dock="Right" Name="EqOn" Content="Włączony" Click="EqChanged"/><TextBlock Text="Korektor dźwięku" FontSize="20" FontWeight="SemiBold"/></DockPanel>
+                <WrapPanel Margin="0,12,0,10"><ComboBox Name="Preset" MinWidth="125" AutomationProperties.Name="Ustawienie korektora" SelectionChanged="PresetChanged"/>
+                  <Button Content="Zapisz preset" Margin="7,0" Click="SavePreset"/><Button Content="Wyzeruj" Style="{StaticResource Quiet}" Click="ResetEq"/></WrapPanel>
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="118"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                  <Grid Margin="0,4,0,4"><TextBlock Text="+12 dB" VerticalAlignment="Top" FontSize="10" Foreground="{StaticResource Muted}"/><TextBlock Text="0 dB" FontSize="10" Foreground="{StaticResource Muted}"/><TextBlock Text="−12 dB" FontSize="10" VerticalAlignment="Bottom" Foreground="{StaticResource Muted}"/></Grid>
+                  <Canvas Grid.Column="1" Name="EqCanvas" Background="Transparent" SizeChanged="EqSize" MouseLeftButtonDown="EqDown" MouseMove="EqMove" MouseLeftButtonUp="EqUp" LostMouseCapture="EqLost"/>
+                  <UniformGrid Grid.Column="1" Grid.Row="1" Name="Bands" Columns="6" Margin="0,4,0,0"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </Grid>
+    <DockPanel Grid.Row="1" Margin="16,0,16,3"><Button Name="CancelImport" DockPanel.Dock="Right" Content="Zatrzymaj import" Click="StopImport" Visibility="Collapsed"/>
+      <TextBlock Name="Status" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" MaxHeight="36"/></DockPanel>
+    <Border Grid.Row="2" Background="#202823" BorderBrush="#3C4940" BorderThickness="0,1,0,0" Padding="18,10">
+      <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="5*"/><ColumnDefinition Width="7*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+        <DockPanel Name="Mini" Background="Transparent" MouseLeftButtonDown="MiniDown" MouseLeftButtonUp="MiniUp" ToolTip="Otwórz odtwarzacz · przeciągnij, aby zmienić utwór">
+          <Grid DockPanel.Dock="Left" Width="46" Height="46" Margin="0,0,11,0"><Image Source="{StaticResource Mark}"/><Image Name="MiniArt" Stretch="UniformToFill"/></Grid>
+          <StackPanel VerticalAlignment="Center" Margin="0,0,8,0"><TextBlock Name="MiniTitle" FontWeight="SemiBold" Text="Wybierz utwór"/><TextBlock Name="MiniArtist" Foreground="{StaticResource Muted}" FontSize="12"/></StackPanel>
+        </DockPanel>
+        <StackPanel Grid.Column="1">
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+            <Button Name="Prev" Style="{StaticResource IconAction}" Click="Previous" ToolTip="Poprzedni utwór" AutomationProperties.Name="Poprzedni utwór"><Path  Width="16" Height="16" Stretch="Uniform" Data="{StaticResource PrevIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" IsHitTestVisible="False"/></Button>
+            <Button Name="Toggle" Click="TogglePlay" Margin="7,0" Width="42" Height="38" Style="{StaticResource Primary}" Padding="10" ToolTip="Odtwórz" AutomationProperties.Name="Odtwórz"><Path Name="TransportIcon" Width="15" Height="15" Stretch="Uniform" Data="{StaticResource PlayIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" IsHitTestVisible="False"/></Button>
+            <Button Name="Next" Style="{StaticResource IconAction}" Click="NextSong" ToolTip="Następny utwór" AutomationProperties.Name="Następny utwór"><Path  Width="16" Height="16" Stretch="Uniform" Data="{StaticResource NextIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" IsHitTestVisible="False"/></Button>
+          </StackPanel>
+          <Grid Margin="0,2,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Slider Name="Seek" Maximum="1000" SmallChange="5" LargeChange="50" PreviewMouseLeftButtonDown="SeekDown" PreviewMouseLeftButtonUp="SeekUp" ValueChanged="SeekChanged" AutomationProperties.Name="Pozycja utworu"/>
+            <TextBlock Name="Clock" Grid.Column="1" Foreground="{StaticResource Muted}" Margin="8,0,0,0" FontSize="11" Text="0:00 / 0:00"/>
+          </Grid>
+        </StackPanel>
+        <DockPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="12,0,0,0">
+          <Path Margin="0,0,7,0" Width="16" Height="16" Stretch="Uniform" Data="{StaticResource VolumeIcon}" Stroke="{StaticResource Muted}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False"/>
+          <Slider Name="Volume" Minimum="0" Maximum="100" Width="65" ValueChanged="VolumeChanged" AutomationProperties.Name="Głośność"/>
+        </DockPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>
