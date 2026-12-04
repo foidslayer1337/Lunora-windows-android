@@ -38,8 +38,8 @@ public class PlaybackRegressionTest {
         }
         fail(script+" state="+js("JSON.stringify(nativeState)"));
     }
-    private Uri tone() throws Exception {
-        int rate=16000,samples=rate*6;
+    private Uri tone(int seconds) throws Exception {
+        int rate=16000,samples=rate*seconds;
         ByteBuffer b=ByteBuffer.allocate(44+samples*2).order(ByteOrder.LITTLE_ENDIAN);
         b.putInt(0x46464952).putInt(b.capacity()-8).putInt(0x45564157).putInt(0x20746d66)
             .putInt(16).putShort((short)1).putShort((short)1).putInt(rate).putInt(rate*2)
@@ -59,7 +59,7 @@ public class PlaybackRegressionTest {
         return activity;
     }
     @Test public void fallsBackAndDecodesWhenNativeSourceFails() throws Exception {
-        Uri uri=tone();
+        Uri uri=tone(6);
         MainActivity activity=openPlayer();
         try(java.io.InputStream in=context.getContentResolver().openInputStream(uri);
             java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
@@ -81,7 +81,7 @@ public class PlaybackRegressionTest {
         }
     }
     @Test public void playsAudioAndAdvancesWhileActivityIsInBackground() throws Exception {
-        Uri uri=tone();
+        Uri uri=tone(6);
         MainActivity activity=openPlayer();
         java.lang.reflect.Field serviceField=MainActivity.class.getDeclaredField("nativePlayer");
         serviceField.setAccessible(true);
@@ -119,6 +119,83 @@ public class PlaybackRegressionTest {
             JSONObject stop=new JSONObject().put("command","stop");
             test.runOnMainSync(()->{if(service!=null)service.command(stop);activity.finish();});
             context.getContentResolver().delete(uri,null,null);
+        }
+    }
+    @Test public void opensNextRemoteAudioOnlyNearTheTransition() throws Exception {
+        Uri uri=tone(30);
+        MainActivity activity=openPlayer();
+        String remote="sc:0";
+        long valid=SystemClock.elapsedRealtime()+90000;
+        JSONObject source=new JSONObject().put("url",uri.toString()).put("protocol","https").put("validUntil",valid);
+        java.lang.reflect.Field cache=AudioStreams.class.getDeclaredField("recent");
+        cache.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        android.util.LruCache<String,JSONObject> addresses=(android.util.LruCache<String,JSONObject>)cache.get(null);
+        // A signed-address cache hit backed by an on-device WAV keeps this queue deterministic.
+        addresses.put(remote,source);
+        java.lang.reflect.Field bound=MainActivity.class.getDeclaredField("nativePlayer");
+        java.lang.reflect.Field standby=PlaybackService.class.getDeclaredField("next");
+        bound.setAccessible(true);standby.setAccessible(true);
+        try{
+            waitFor("typeof window.nativeUpdate==='function'");
+            js("renderSongs([{name:'Current',documentUri:"+JSONObject.quote(uri.toString())+"},"
+                +"{name:'Next',soundcloud:'sc:0',image:'mark.svg'}]);"
+                +"document.querySelector('#results .songline button').click()");
+            waitFor("nativeState.playing && nativeState.ms>=0");
+            PlaybackService service=(PlaybackService)bound.get(activity);
+            assertNotNull(service);
+            boolean resolved=false;
+            long end=SystemClock.elapsedRealtime()+10000;
+            while(SystemClock.elapsedRealtime()<end){
+                java.util.concurrent.atomic.AtomicBoolean observed=new java.util.concurrent.atomic.AtomicBoolean();
+                test.runOnMainSync(()->{
+                    try{
+                        Object slot=standby.get(service);
+                        if(slot==null)return;
+                        java.lang.reflect.Field item=slot.getClass().getDeclaredField("item");
+                        item.setAccessible(true);
+                        if(item.get(slot)==null)return;
+                        java.lang.reflect.Field field=slot.getClass().getDeclaredField("player");
+                        field.setAccessible(true);
+                        androidx.media3.common.Player player=(androidx.media3.common.Player)field.get(slot);
+                        assertEquals(androidx.media3.common.Player.STATE_IDLE,player.getPlaybackState());
+                        assertEquals(0,player.getMediaItemCount());
+                        observed.set(true);
+                    }catch(ReflectiveOperationException e){throw new AssertionError(e);}
+                });
+                if(observed.get()){resolved=true;break;}
+                SystemClock.sleep(120);
+            }
+            assertTrue("Next address should be warm without opening the audio",resolved);
+            js("nativeCommand('seek',{ms:27700})");
+            waitFor("nativeState.index===1 && nativeState.playing && nativeState.duration>=29000");
+        }finally{
+            js("nativeCommand('stop')");
+            test.runOnMainSync(activity::finish);
+            AudioStreams.invalidate(remote,source);
+            context.getContentResolver().delete(uri,null,null);
+        }
+    }
+
+    @Test public void fetchesMissingPlaylistCoversOnlyWhenVisible() throws Exception {
+        MainActivity activity=openPlayer();
+        try{
+            waitFor("typeof drawCover==='function'");
+            js("window.coverReads=0;const realFetch=window.fetch;"
+                +"window.fetch=(url,...args)=>String(url).startsWith('/art?')"
+                +"?(++coverReads,Promise.resolve({json:async()=>({})})):realFetch(url,...args);"
+                +"window.coverBox=document.createElement('div');coverBox.hidden=true;document.body.append(coverBox);"
+                +"for(let n=0;n<40;n++){const img=new Image();img.loading='lazy';coverBox.append(img);"
+                +"drawCover(img,{soundcloud:'sc:'+n,name:'Cover'});}");
+            SystemClock.sleep(350);
+            assertEquals("0",js("coverReads"));
+            js("coverBox.firstChild.style.cssText='position:fixed;top:10px;left:10px;width:50px;height:50px';"
+                +"document.body.append(coverBox.firstChild)");
+            waitFor("coverReads===1");
+            assertEquals("\"https://i1.sndcdn.com/artworks-123-large.jpg\"",
+                    js("coverUrl('https://i1.sndcdn.com/artworks-123-original.png',true)"));
+        }finally{
+            test.runOnMainSync(activity::finish);
         }
     }
 }

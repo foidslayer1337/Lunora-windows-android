@@ -8,7 +8,7 @@ import android.webkit.*;
 import androidx.webkit.WebViewAssetLoader;
 
 public class MainActivity extends Activity {
-    private final java.util.Map<String,org.json.JSONObject> streams = new java.util.concurrent.ConcurrentHashMap<>();
+    private final android.util.LruCache<String,org.json.JSONObject> streams = new android.util.LruCache<>(12);
     private android.media.session.MediaSession session;
     private android.app.NotificationManager notifications;
     private Uri selectedFile;
@@ -81,26 +81,12 @@ public class MainActivity extends Activity {
     }
     private WebResourceResponse resolve(String id) {
         try {
-            org.json.JSONObject info = resolveInfo(this,id);
-            boolean sc=id.startsWith("sc:");
-            if(sc && info.optString("protocol").startsWith("m3u8"))
+            org.json.JSONObject info = AudioStreams.resolve(this,id);
+            if(info.optString("protocol").startsWith("m3u8"))
                 return json(new org.json.JSONObject().put("ready",true).put("hls",info.getString("url")).put("image",artwork(info)).toString());
             streams.put(id,info);
             return json(new org.json.JSONObject().put("ready",true).put("image",artwork(info)).toString());
         } catch(Exception e) { return json("{\"ready\":false}"); }
-    }
-    static org.json.JSONObject resolveInfo(android.content.Context context,String id) throws Exception {
-            boolean sc = id != null && id.matches("sc:[0-9]{1,16}");
-            if (!sc && (id == null || !id.matches("[A-Za-z0-9_-]{11}"))) throw new IllegalArgumentException();
-            com.yausername.youtubedl_android.YoutubeDL engine = com.yausername.youtubedl_android.YoutubeDL.getInstance();
-            engine.init(context.getApplicationContext());
-            com.yausername.youtubedl_android.YoutubeDLRequest command =
-                new com.yausername.youtubedl_android.YoutubeDLRequest(sc ? "https://api.soundcloud.com/tracks/"+id.substring(3) : "https://www.youtube.com/watch?v="+id);
-            command.addOption("-f",sc ? "bestaudio[protocol=https]/best[protocol=https]/bestaudio/best" : "bestaudio[protocol=https]");
-            command.addOption("--no-playlist"); command.addOption("--dump-single-json");
-            org.json.JSONObject info = new org.json.JSONObject(engine.execute(command).getOut());
-            if (!info.getString("url").startsWith("https://")) throw new java.io.IOException();
-            return info;
     }
     private WebResourceResponse listen(String id, WebResourceRequest request) {
         try {
@@ -112,9 +98,10 @@ public class MainActivity extends Activity {
                 java.util.Iterator<String> keys=headers.keys();
                 while(keys.hasNext()){String k=keys.next();conn.setRequestProperty(k,headers.getString(k));}
             }
-            String range=request.getRequestHeaders().get("Range");
-            if(range!=null)conn.setRequestProperty("Range",range);
+            for(java.util.Map.Entry<String,String> header:request.getRequestHeaders().entrySet())
+                if("Range".equalsIgnoreCase(header.getKey()))conn.setRequestProperty("Range",header.getValue());
             int code=conn.getResponseCode();
+            if(code==401 || code==403 || code==410)AudioStreams.invalidate(id,info);
             if(code!=200 && code!=206){conn.disconnect();throw new java.io.IOException();}
             java.util.Map<String,String> response=new java.util.HashMap<>();
             for(String key:new String[]{"Accept-Ranges","Content-Range","Content-Length"})
@@ -171,6 +158,7 @@ public class MainActivity extends Activity {
             com.yausername.youtubedl_android.YoutubeDL engine=com.yausername.youtubedl_android.YoutubeDL.getInstance();
             engine.init(getApplicationContext());
             com.yausername.youtubedl_android.YoutubeDLRequest command=new com.yausername.youtubedl_android.YoutubeDLRequest("scsearch12:"+query);
+            AudioStreams.configureCache(this,command);
             command.addOption("--flat-playlist");command.addOption("--dump-single-json");command.addOption("--socket-timeout","10");
             org.json.JSONArray entries=new org.json.JSONObject(engine.execute(command).getOut()).getJSONArray("entries");
             org.json.JSONArray result=new org.json.JSONArray();
@@ -196,15 +184,22 @@ public class MainActivity extends Activity {
         }catch(Exception e){return json("{}");}
         finally{if(conn!=null)conn.disconnect();}
     }
-    private String artwork(org.json.JSONObject item){
+    static String artwork(org.json.JSONObject item){
         String url=item.optString("thumbnail","");
-        if(url.startsWith("https://")) return url;
+        if(url.startsWith("https://")) return coverUrl(url);
         org.json.JSONArray images=item.optJSONArray("thumbnails");
         for(int i=images==null?-1:images.length()-1;i>=0;i--){
             org.json.JSONObject img=images.optJSONObject(i);
-            if(img!=null && img.optString("url").startsWith("https://"))return img.optString("url");
+            if(img!=null && img.optString("url").startsWith("https://"))return coverUrl(img.optString("url"));
         }
         return "";
+    }
+
+    static String coverUrl(String src){
+        if(!src.startsWith("https://"))return src;
+        String host=Uri.parse(src).getHost();
+        if(host==null || !host.endsWith(".sndcdn.com"))return src;
+        return src.replaceFirst("-(original|t[0-9]+x[0-9]+|large|crop)\\.(jpg|jpeg|png)(?=[?#]|$)","-t300x300.jpg");
     }
 
     private WebResourceResponse localArt(String key){
@@ -290,13 +285,19 @@ public class MainActivity extends Activity {
     private final java.util.concurrent.ExecutorService artworkWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private String artSource="";
     private android.graphics.Bitmap mediaArt;
+    private static final android.util.LruCache<String,android.graphics.Bitmap> covers=new android.util.LruCache<String,android.graphics.Bitmap>(2*1024*1024){
+        @Override protected int sizeOf(String key,android.graphics.Bitmap image){return image.getByteCount();}
+    };
     static android.graphics.Bitmap readArt(String src) throws Exception {
+        src=coverUrl(src);
         byte[] bytes;
         if(src.startsWith("data:image/")){
             int comma=src.indexOf(',');
             if(comma<0 || src.length()>800000)return null;
             bytes=android.util.Base64.decode(src.substring(comma+1),android.util.Base64.DEFAULT);
         } else {
+            android.graphics.Bitmap cached=covers.get(src);
+            if(cached!=null)return cached;
             java.net.URL url=new java.net.URL(src);
             if(!"https".equals(url.getProtocol()))return null;
             java.net.HttpURLConnection conn=(java.net.HttpURLConnection)url.openConnection();
@@ -311,7 +312,9 @@ public class MainActivity extends Activity {
         options.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
         options.inSampleSize=1;while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>512)options.inSampleSize*=2;
         options.inJustDecodeBounds=false;
-        return android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
+        android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
+        if(bitmap!=null && src.startsWith("https://"))covers.put(src,bitmap);
+        return bitmap;
     }
     private void updateArt(String src){
         if(src.equals(artSource))return;
