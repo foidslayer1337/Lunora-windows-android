@@ -121,4 +121,47 @@ public class PlaybackRegressionTest {
             context.getContentResolver().delete(uri,null,null);
         }
     }
+
+    @Test public void measuresTwoRemoteTracks() throws Exception {
+        MainActivity activity=openPlayer();
+        java.lang.reflect.Field field=MainActivity.class.getDeclaredField("nativePlayer");
+        field.setAccessible(true);
+        try{
+            waitFor("typeof window.nativeUpdate==='function'");
+            int uid=android.os.Process.myUid();
+            long rx=android.net.TrafficStats.getUidRxBytes(uid),tx=android.net.TrafficStats.getUidTxBytes(uid);
+            assertTrue("UID traffic counters unavailable",rx>=0 && tx>=0);
+            long start=SystemClock.elapsedRealtime();
+            js("const probeSongs=[{name:'The Following',artist:'The 80m',soundcloud:'sc:343609555'},"
+                +"{name:'Mezzo Valzer',artist:'Giovanni Sarani',soundcloud:'sc:583011102'}];"
+                +"renderSongs(probeSongs);document.querySelector('#results .songline button').click()");
+            for(int part=0;part<2;part++){
+                if(part==1)js("byId('next').click()");
+                long deadline=SystemClock.elapsedRealtime()+105000;
+                boolean reached=false;
+                JSONObject state=null;
+                while(SystemClock.elapsedRealtime()<deadline){
+                    PlaybackService service=(PlaybackService)field.get(activity);
+                    if(service!=null){
+                        CompletableFuture<JSONObject> f=new CompletableFuture<>();
+                        test.runOnMainSync(()->f.complete(service.snapshot()));
+                        state=f.get();
+                        if(state.optInt("index",-1)==part && state.optBoolean("playing") && state.optLong("ms")>=30000){
+                            reached=true;break;
+                        }
+                    }
+                    if("true".equals(js("index==="+part+" && !nativeToken && !audio.paused && audio.currentTime>=30"))){
+                        reached=true;break;
+                    }
+                    SystemClock.sleep(300);
+                }
+                assertTrue("Track "+part+" failed to play 30 seconds; snapshot="+state+"; UI="+js("byId('status').textContent"),reached);
+                android.util.Log.i("LunoraTraffic","part="+(part+1)+" elapsed_ms="+(SystemClock.elapsedRealtime()-start)
+                    +" rx="+(android.net.TrafficStats.getUidRxBytes(uid)-rx)+" tx="+(android.net.TrafficStats.getUidTxBytes(uid)-tx));
+            }
+        }finally{
+            js("audio.pause();nativeCommand('stop')");
+            test.runOnMainSync(activity::finish);
+        }
+    }
 }
