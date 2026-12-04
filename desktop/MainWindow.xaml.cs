@@ -47,7 +47,7 @@ public partial class MainWindow : Window
         LibraryPage.Visibility=page==LibraryPage?Visibility.Visible:Visibility.Collapsed;
         PlayerPage.Visibility=page==PlayerPage?Visibility.Visible:Visibility.Collapsed;
         foreach(var pair in new[]{(SearchTab,(FrameworkElement)SearchPage),(LibraryTab,(FrameworkElement)LibraryPage),(PlayerTab,(FrameworkElement)PlayerPage)})
-            pair.Item1.BorderBrush=pair.Item2==page?(Brush)FindResource("Mint"):Brushes.SlateGray;
+            pair.Item1.Tag=pair.Item2==page?"active":null;
         if(page==PlayerPage)DrawCurve();
     }
     private void PageClick(object s,RoutedEventArgs e){if(s==LibraryTab){ShowShelf();Go(LibraryPage);}else Go(s==SearchTab?SearchPage:PlayerPage);}
@@ -206,7 +206,7 @@ public partial class MainWindow : Window
                 while((len=await input.ReadAsync(buf,run.Token))>0){if(bounded.Length+len>8_000_000)return;bounded.Write(buf,0,len);}data=bounded.ToArray();
             }else if(File.Exists(source)&&new FileInfo(source).Length<=12_000_000)data=await File.ReadAllBytesAsync(source,run.Token);
             else return;
-            using var stream=new MemoryStream(data);var image=new BitmapImage();image.BeginInit();image.StreamSource=stream;image.CacheOption=BitmapCacheOption.OnLoad;image.DecodePixelWidth=220;image.EndInit();image.Freeze();
+            using var stream=new MemoryStream(data);var image=new BitmapImage();image.BeginInit();image.StreamSource=stream;image.CacheOption=BitmapCacheOption.OnLoad;image.DecodePixelWidth=176;image.EndInit();image.Freeze();
             if(!run.IsCancellationRequested)Artwork.Source=MiniArt.Source=image;
         }catch(Exception ex) when(ex is IOException or NotSupportedException or FormatException or OperationCanceledException or System.Net.Http.HttpRequestException){}
         finally{if(cover==run)cover=null;run.Dispose();}

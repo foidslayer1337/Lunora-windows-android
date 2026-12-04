@@ -7,7 +7,7 @@ public sealed class Playback : IDisposable
 {
     private readonly Catalog catalog;
     private readonly Dispatcher dispatcher;
-    private readonly LibVLC engine;
+    private LibVLC? engine;
     private MediaPlayer? player;
     private CancellationTokenSource? active, warm;
     private Task<StreamInfo>? prepared;
@@ -28,8 +28,7 @@ public sealed class Playback : IDisposable
     public Playback(Catalog catalog,Library library,Dispatcher dispatcher)
     {
         this.catalog=catalog;this.library=library;this.dispatcher=dispatcher;
-        Core.Initialize();
-        engine=new LibVLC("--no-video","--no-spu","--no-video-title-show","--network-caching=900");
+
     }
     public void Start(IReadOnlyList<Song> songs,int pos,Playlist? owner)
     {
@@ -68,6 +67,10 @@ public sealed class Playback : IDisposable
             catch when(task!=null && !ct.IsCancellationRequested){info=await catalog.Resolve(song,ct);}
             ct.ThrowIfCancellationRequested();
             if(info.Image.Length>0)song.Image=info.Image;
+            if(engine==null){
+                Core.Initialize();
+                engine=new LibVLC("--no-video","--no-spu","--no-video-title-show","--network-caching=900");
+            }
             using var media=song.FilePath.Length>0?new Media(engine,info.Url,FromType.FromPath):new Media(engine,new Uri(info.Url));
             if(info.UserAgent.Length>0)media.AddOption(":http-user-agent="+info.UserAgent);
             if(info.Referer.Length>0)media.AddOption(":http-referrer="+info.Referer);
@@ -106,7 +109,7 @@ public sealed class Playback : IDisposable
     public void Equalize()
     {
         if(player==null)return;
-        if(!library.Eq){player.SetEqualizer(null);return;}
+        if(!library.Eq || library.Gains.All(v=>v==0)){player.SetEqualizer(null);return;}
         using var eq=new Equalizer();
         eq.SetPreamp((float)-Math.Max(0,library.Gains.Max()));
         for(uint i=0;i<eq.BandCount;i++){
@@ -118,5 +121,5 @@ public sealed class Playback : IDisposable
         }
         player.SetEqualizer(eq);
     }
-    public void Dispose(){active?.Cancel();DropWarm();var old=player;player=null;old?.Dispose();engine.Dispose();active?.Dispose();}
+    public void Dispose(){active?.Cancel();DropWarm();var old=player;player=null;old?.Dispose();engine?.Dispose();active?.Dispose();}
 }
