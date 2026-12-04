@@ -1,20 +1,56 @@
-name: Package a parallel Android install
+name: Package and test the Android library migration
 on:
   push:
-    branches: ['verification/mobile-data-parallel-install']
+    branches: ['verification/mobile-data-migration']
 permissions:
   contents: read
+  actions: read
 jobs:
-  apk:
+  migration:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-node@v4
         with:
-          distribution: temurin
-          java-version: '17'
-      - run: ./gradlew :app:assembleDebug
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47188799159
+          name: Lunora-debug
+          path: old
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47369921844
+          name: Lunora-2.0.2-parallel
+          path: next
+      - name: Package the Windows USB installer
+        run: |
+          mkdir bundle
+          cp next/*.apk bundle/Lunora-2.0.2-obok.apk
+          cp tools/android-update/copy-library.sh bundle/
+          sed 's/$/\r/' tools/android-update/Instaluj-Lunore.cmd > bundle/Instaluj-Lunore.cmd
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb install old/app-debug.apk
+            adb install -r bundle/Lunora-2.0.2-obok.apk
+            node tools/android-update/check-data.mjs seed pl.bigp.player
+            sleep 7
+            adb shell -T sh < bundle/copy-library.sh
+            node tools/android-update/check-data.mjs check pl.bigp.player.parallel
+            adb shell -T sh < bundle/copy-library.sh && exit 1 || test "$?" -eq 2
+            node tools/android-update/check-data.mjs check pl.bigp.player
       - uses: actions/upload-artifact@v4
         with:
-          name: Lunora-2.0.2-parallel
-          path: app/build/outputs/apk/debug/*.apk
+          name: Lunora-2.0.2-Windows-USB
+          path: bundle/*
