@@ -1,36 +1,21 @@
-name: Build Lunora for Windows
+name: Measure Windows playback
 on:
   push:
-    branches: [main]
-    paths: ['desktop/**', '.github/workflows/windows.yml']
-  workflow_dispatch:
+    branches: ['verification/windows-traffic-*']
 permissions:
   contents: read
+  actions: read
 jobs:
-  windows:
+  measure:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/download-artifact@v4
         with:
-          dotnet-version: 8.0.x
-      - name: Publish self-contained x64 player
-        run: dotnet publish desktop/Lunora.csproj -c Release -r win-x64 --self-contained true -o package/Lunora -p:DebugType=None -p:DebugSymbols=false
-      - name: Package verified SoundCloud resolver
-        shell: pwsh
-        run: |
-          $dest = New-Item package/Lunora/tools -ItemType Directory -Force
-          $release = 'https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23'
-          Invoke-WebRequest "$release/yt-dlp.exe" -OutFile "$dest/yt-dlp.exe"
-          $hashes = (Invoke-WebRequest "$release/SHA2-256SUMS").Content
-          if ($hashes -is [byte[]]) { $hashes = [Text.Encoding]::UTF8.GetString($hashes) }
-          $match = [regex]::Match($hashes,'(?m)^([a-fA-F0-9]{64})\s+\*?yt-dlp\.exe\s*$')
-          if (!$match.Success -or (Get-FileHash "$dest/yt-dlp.exe").Hash -ne $match.Groups[1].Value) { throw 'yt-dlp checksum mismatch' }
-      - name: Test playback and sample memory usage
-        run: ./desktop/Smoke.ps1 -App (Resolve-Path package/Lunora/Lunora.exe)
-      - uses: actions/upload-artifact@v4
-        with:
+          github-token: ${{ github.token }}
+          run-id: 47295273293
           name: Lunora-Windows-x64
-          path: package/Lunora/
-          if-no-files-found: error
+          path: player
+      - name: Measure real playback of two SoundCloud tracks
+        run: ./desktop/Measure.ps1 -App (Resolve-Path player/Lunora.exe)
