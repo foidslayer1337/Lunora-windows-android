@@ -198,4 +198,56 @@ public class PlaybackRegressionTest {
             test.runOnMainSync(activity::finish);
         }
     }
+
+    @Test public void measuresFiveMinutesOfBackgroundPlayback() throws Exception {
+        MainActivity activity=openPlayer();
+        java.lang.reflect.Field field=MainActivity.class.getDeclaredField("nativePlayer");
+        field.setAccessible(true);
+        PlaybackService service=null;
+        try{
+            waitFor("typeof window.nativeUpdate==='function'");
+            int uid=android.os.Process.myUid();
+            long rx=android.net.TrafficStats.getUidRxBytes(uid),tx=android.net.TrafficStats.getUidTxBytes(uid);
+            assertTrue(rx>=0 && tx>=0);
+            long start=SystemClock.elapsedRealtime();
+            js("renderSongs([{name:'Mezzo Valzer',artist:'Giovanni Sarani',soundcloud:'sc:583011102'},"
+                +"{name:'The Following',artist:'The 80m',soundcloud:'sc:343609555'}]);"
+                +"document.querySelector('#results .songline button').click()");
+            long end=start+430000;
+            boolean background=false,sampled=false;
+            JSONObject state=new JSONObject();
+            while(SystemClock.elapsedRealtime()<end){
+                service=(PlaybackService)field.get(activity);
+                if(service!=null){
+                    final PlaybackService bound=service;
+                    CompletableFuture<JSONObject> f=new CompletableFuture<>();
+                    test.runOnMainSync(()->f.complete(bound.snapshot()));
+                    state=f.get();
+                    boolean playing=state.optBoolean("playing");
+                    long position=state.optLong("ms");
+                    if(playing && position>=2000 && !background){
+                        test.runOnMainSync(()->activity.moveTaskToBack(true));
+                        background=true;
+                    }
+                    if(playing && state.optInt("index")==0 && position>=30000 && !sampled){
+                        android.util.Log.i("LunoraTraffic","first_duration_ms="+state.optLong("duration")+" first_position_ms="+position
+                            +" rx="+(android.net.TrafficStats.getUidRxBytes(uid)-rx)+" tx="+(android.net.TrafficStats.getUidTxBytes(uid)-tx));
+                        sampled=true;
+                    }
+                    if(playing && state.optInt("index")==1 && position>=120000){
+                        assertTrue("Background playback and the first checkpoint should have been observed",background && sampled);
+                        android.util.Log.i("LunoraTraffic","second_position_ms="+position+" elapsed_ms="+(SystemClock.elapsedRealtime()-start)
+                            +" rx="+(android.net.TrafficStats.getUidRxBytes(uid)-rx)+" tx="+(android.net.TrafficStats.getUidTxBytes(uid)-tx));
+                        return;
+                    }
+                }
+                SystemClock.sleep(350);
+            }
+            fail("Background session failed to reach the second checkpoint: "+state);
+        }finally{
+            final PlaybackService bound=service;
+            JSONObject stop=new JSONObject().put("command","stop");
+            test.runOnMainSync(()->{if(bound!=null)bound.command(stop);activity.finish();});
+        }
+    }
 }
