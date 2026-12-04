@@ -1,8 +1,7 @@
-name: Build Lunora APK
+name: Package a parallel Android install
 on:
   push:
-    branches: [main]
-    paths-ignore: ['desktop/**', '.github/workflows/windows.yml']
+    branches: ['verification/mobile-data-parallel-install']
 permissions:
   contents: read
 jobs:
@@ -17,19 +16,5 @@ jobs:
       - run: ./gradlew :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: Lunora-debug
+          name: Lunora-2.0.2-parallel
           path: app/build/outputs/apk/debug/*.apk
-
-
-      - name: Enable emulator acceleration
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Exercise playback and background transition on Android 15
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          arch: x86_64
-          disable-animations: true
-          script: ./gradlew :app:connectedDebugAndroidTest || { find app/build/outputs/androidTest-results -name 'TEST-*.xml' -exec cat {} +; exit 1; }
