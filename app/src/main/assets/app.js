@@ -1,6 +1,16 @@
 const byId = id => document.getElementById(id);
 const audio = byId('audio');
 const artworkRequests=new Map();
+const pendingCovers=new WeakMap();
+const coverObserver=new IntersectionObserver(entries=>{
+  for(const entry of entries){
+    if(!entry.isIntersecting)continue;
+    const img=entry.target, song=pendingCovers.get(img);
+    coverObserver.unobserve(img);
+    pendingCovers.delete(img);
+    if(song)requestCover(img,song);
+  }
+},{rootMargin:'96px 0px'});
 
 let queue = [], index = -1, localUrl, searchVersion = 0, playVersion = 0;
 // Prepare the next remote track while the current one is audible. Share even an unfinished lookup.
@@ -20,7 +30,7 @@ function nativeCommand(command, args = {}) {
 }
 function nativeTracks() {
   return queue.map(({name,artist,soundcloud,video,fileKey,documentUri,image,importKey}) =>
-    ({name,artist,soundcloud,video,fileKey,documentUri,image,importKey}));
+    ({name,artist,soundcloud,video,fileKey,documentUri,image:coverUrl(image),importKey}));
 }
 function nativePaint(song) {
   byId('title').textContent=byId('miniTitle').textContent=song.name;
@@ -165,7 +175,7 @@ async function load(query) {
   const pid=playlistId(query);
   if(pid){await importPlaylist(pid);return;}
   const version = ++searchVersion;
-  byId('results').replaceChildren();
+  clearCovers(byId('results'));
   byId('heading').textContent=query?'Wyniki · SoundCloud':'';
   byId('status').textContent=query?'Szukam…':'';
   if(!query)return;
@@ -211,10 +221,10 @@ let playlists = JSON.parse(localStorage.getItem('playlists') || '[]');
 function persist(){ localStorage.setItem('playlists',JSON.stringify(playlists)); }
 let activeList=null;
 function choices(){
-  const shelf=byId('libraryCards');shelf.replaceChildren();
+  const shelf=byId('libraryCards');clearCovers(shelf);
   for(const list of playlists){
     const card=document.createElement('button');card.className='playlistCard glass';
-    const art=document.createElement('img');drawCover(art,list.tracks.find(t=>t.image)||{name:list.name});
+    const art=document.createElement('img');art.loading='lazy';drawCover(art,list.tracks.find(t=>t.image)||{name:list.name});
     const label=document.createElement('span'),count=document.createElement('small');
     label.textContent=list.name;count.textContent='Utwory: '+list.tracks.length;label.append(count);
     card.append(art,label,document.createTextNode('›'));card.onclick=()=>{activeList=list;openList();};shelf.append(card);
@@ -223,7 +233,7 @@ function choices(){
 }
 function selected(){return activeList;}
 function openList(){
-  choices();byId('detail').hidden=!activeList;byId('shelf').hidden=!!activeList;byId('tracks').replaceChildren();
+  choices();byId('detail').hidden=!activeList;byId('shelf').hidden=!!activeList;clearCovers(byId('tracks'));
   if(!activeList)return;
   byId('playlistTitle').textContent=activeList.name;
   byId('libraryStatus').textContent=activeList.tracks.length?'':'Playlista jest pusta.';
@@ -464,20 +474,38 @@ function substitute(song){
   ctx.fillStyle='white';ctx.font='bold 54px sans-serif';ctx.fillText(Array.from(song.name||'♫').slice(0,2).join('').toUpperCase(),14,168);
   return canvas.toDataURL();
 }
+function coverUrl(src, small=false){
+  if(!src || !/^https:\/\/[\w.-]+\.sndcdn\.com\//i.test(src))return src;
+  return src.replace(/-(original|t\d+x\d+|large|crop)\.(jpg|jpeg|png)(?=[?#]|$)/i,small?'-large.jpg':'-t300x300.jpg');
+}
+function clearCovers(container){
+  for(const img of container.querySelectorAll('img[loading="lazy"]'))coverObserver.unobserve(img);
+  container.replaceChildren();
+}
+function requestCover(img,song){
+  let request=artworkRequests.get(song.soundcloud);
+  if(!request){
+    request=fetch('/art?id='+encodeURIComponent(song.soundcloud)).then(r=>r.json()).then(data=>coverUrl(data.thumbnail_url)||'').catch(()=>'');
+    artworkRequests.set(song.soundcloud,request);
+    if(artworkRequests.size>180)artworkRequests.delete(artworkRequests.keys().next().value);
+  }
+  request.then(image=>{
+    if(image.startsWith('https://') && img.dataset.track===song.soundcloud){
+      song.image=image;
+      img.src=coverUrl(image,img.loading==='lazy');
+    }
+  });
+}
 function drawCover(img,song){
   img.alt='';img.hidden=false;
-  const url=song.image || (song.video?'https://i.ytimg.com/vi/'+encodeURIComponent(song.video)+'/hqdefault.jpg':'');
-  img.onerror=()=>{img.onerror=null;img.src=substitute(song);};img.src=url||substitute(song);
+  const small=img.loading==='lazy';
   img.dataset.track=song.soundcloud||'';
-  if(!url && song.soundcloud){
-    let request=artworkRequests.get(song.soundcloud);
-    if(!request){
-      request=fetch('/art?id='+encodeURIComponent(song.soundcloud)).then(r=>r.json()).then(data=>data.thumbnail_url||'').catch(()=>'');
-      artworkRequests.set(song.soundcloud,request);
-      if(artworkRequests.size>180)artworkRequests.delete(artworkRequests.keys().next().value);
-    }
-    request.then(image=>{if(image.startsWith('https://') && img.dataset.track===song.soundcloud){song.image=image;img.src=image;}});
-  }
+  const url=coverUrl(song.image,small) || (song.video?'https://i.ytimg.com/vi/'+encodeURIComponent(song.video)+(small?'/default.jpg':'/hqdefault.jpg'):'');
+  img.onerror=()=>{img.onerror=null;img.src=substitute(song);};
+  img.src=url || (small && song.soundcloud?'mark.svg':substitute(song));
+  if(url || !song.soundcloud)return;
+  if(small){pendingCovers.set(img,song);coverObserver.observe(img);}
+  else requestCover(img,song);
 }
 byId('cover').addEventListener('load', () => { byId('ambientArt').src = byId('cover').currentSrc; });
 function paintNow(song){

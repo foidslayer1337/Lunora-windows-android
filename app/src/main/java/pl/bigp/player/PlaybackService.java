@@ -7,13 +7,16 @@ import android.media.*;
 import android.media.audiofx.Equalizer;
 import android.media.session.*;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.C;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import android.os.*;
 import org.json.*;
 import java.util.*;
@@ -25,6 +28,8 @@ public class PlaybackService extends Service {
     final class LocalBinder extends Binder { PlaybackService service(){return PlaybackService.this;} }
     private final LocalBinder binder=new LocalBinder();
     private final Handler main=new Handler(Looper.getMainLooper());
+    private static final long NEXT_LEAD_MS=6000;
+    private final Runnable warmNext=this::scheduleWarmup;
     private final ExecutorService resolver=Executors.newFixedThreadPool(2);
     private final ExecutorService artWorker=Executors.newSingleThreadExecutor();
     private MediaSession session;
@@ -49,8 +54,12 @@ public class PlaybackService extends Service {
         final DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory();
         final ExoPlayer player=new ExoPlayer.Builder(PlaybackService.this)
             .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(PlaybackService.this,http)))
-            .setWakeMode(androidx.media3.common.C.WAKE_MODE_LOCAL).build();
-        boolean ready;
+            .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(6000,12000,900,1800)
+                .setPrioritizeTimeOverSizeThresholds(true).build())
+            .setWakeMode(C.WAKE_MODE_LOCAL).build();
+        JSONObject source;
+        MediaItem item;
+        boolean ready,preparing;
         volatile boolean closed;
         Slot(String id){this.id=id;}
         void close(){closed=true;player.release();}
@@ -106,6 +115,7 @@ public class PlaybackService extends Service {
     }
     private void select(int pos){
         if(pos<0 || pos>=tracks.length())return;
+        main.removeCallbacks(warmNext);
         releaseEq();
         if(current!=null)current.close();
         index=pos;wanted=true;error="";art=null;artUrl="";
@@ -119,6 +129,7 @@ public class PlaybackService extends Service {
         }
         loadArt(current,track(pos).optString("image"));
         if(current.ready)startReady();
+        else prepareAudio(current);
     }
     private Slot create(int pos){
         Slot slot=new Slot(id(pos));
@@ -133,20 +144,28 @@ public class PlaybackService extends Service {
                     else{wanted=false;publish();}
                 }
             }
-            @Override public void onIsPlayingChanged(boolean playing){if(!slot.closed && slot==current)publish();}
+            @Override public void onIsPlayingChanged(boolean playing){
+                if(!slot.closed && slot==current){scheduleWarmup();publish();}
+            }
             @Override public void onPlayerError(PlaybackException ex){
                 android.util.Log.w("LunoraPlayback","Player error: "+ex.getErrorCodeName());
+                if(ex.errorCode==PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)AudioStreams.invalidate(slot.id,slot.source);
                 failed(slot);
             }
         });
         if(slot.id.startsWith("content://")){
-            slot.player.setMediaItem(MediaItem.fromUri(slot.id));slot.player.prepare();
-            return slot;
+            slot.item=MediaItem.fromUri(slot.id);
+            prepareAudio(slot);
+        }else{
+            resolveRemote(slot);
         }
+        return slot;
+    }
+    private void resolveRemote(Slot slot){
         resolver.execute(()->{
             try{
                 if(slot.closed)return;
-                JSONObject info=MainActivity.resolveInfo(this,slot.id);
+                JSONObject info=AudioStreams.resolve(this,slot.id);
                 Map<String,String> headers=new HashMap<>();
                 JSONObject h=info.optJSONObject("http_headers");
                 if(h!=null)for(Iterator<String> it=h.keys();it.hasNext();){String k=it.next();headers.put(k,h.getString(k));}
@@ -156,12 +175,27 @@ public class PlaybackService extends Service {
                     slot.http.setDefaultRequestProperties(headers);
                     MediaItem.Builder item=new MediaItem.Builder().setUri(url);
                     if(hls)item.setMimeType(MimeTypes.APPLICATION_M3U8);
-                    slot.player.setMediaItem(item.build());slot.player.prepare();
-                    if(slot==current)prepareNext();
+                    slot.source=info;slot.item=item.build();
+                    if(slot==current)prepareAudio(slot);
+                    else scheduleWarmup();
                 }catch(Exception e){failed(slot);}});
             }catch(Exception e){main.post(()->failed(slot));}
         });
-        return slot;
+    }
+    private void prepareAudio(Slot slot){
+        if(slot.preparing || slot.item==null || slot.closed)return;
+        if(slot.source!=null && !AudioStreams.isFresh(slot.source)){
+            slot.item=null;
+            resolveRemote(slot);
+            return;
+        }
+        slot.preparing=true;
+        if(slot.source!=null && !slot.source.optString("protocol").startsWith("m3u8")){
+            // A progressive read otherwise waits up to 1 MiB before checking the time buffer.
+            slot.player.setMediaSource(new ProgressiveMediaSource.Factory(slot.http)
+                .setContinueLoadingCheckIntervalBytes(32*1024).createMediaSource(slot.item));
+        }else slot.player.setMediaItem(slot.item);
+        slot.player.prepare();
     }
     private void failed(Slot slot){
         if(slot.closed)return;
@@ -170,11 +204,22 @@ public class PlaybackService extends Service {
     }
     private void prepareNext(){
         String target=id(index+1);
-        if(next!=null && next.id.equals(target))return;
-        dropNext();
-        if(!target.isEmpty())next=create(index+1);
+        if(next==null || !next.id.equals(target)){
+            dropNext();
+            if(!target.isEmpty())next=create(index+1);
+        }
+        scheduleWarmup();
     }
-    private void dropNext(){if(next!=null){next.close();next=null;}}
+    private void scheduleWarmup(){
+        main.removeCallbacks(warmNext);
+        if(current==null || next==null || next.preparing || !wanted || !current.player.isPlaying())return;
+        long duration=current.player.getDuration();
+        if(duration<=0)return;
+        long delay=duration-current.player.getCurrentPosition()-NEXT_LEAD_MS;
+        if(delay>0)main.postDelayed(warmNext,delay);
+        else prepareAudio(next);
+    }
+    private void dropNext(){main.removeCallbacks(warmNext);if(next!=null){next.close();next=null;}}
     private void startReady(){
         try{applyEq();if(wanted)current.player.play();prepareNext();publish();}catch(RuntimeException e){failed(current);}
     }
@@ -185,7 +230,7 @@ public class PlaybackService extends Service {
         wanted=focused;if(current.ready)startReady();else publish();
     }
     private void pause(){wanted=false;if(current!=null && current.ready)current.player.pause();publish();}
-    private void seek(long ms){if(current!=null && current.ready){current.player.seekTo((int)Math.min(Integer.MAX_VALUE,Math.max(0,ms)));publish();}}
+    private void seek(long ms){if(current!=null && current.ready){current.player.seekTo((int)Math.min(Integer.MAX_VALUE,Math.max(0,ms)));scheduleWarmup();publish();}}
     private void releaseEq(){if(equalizer!=null){equalizer.release();equalizer=null;}}
     private void applyEq(){
         if(current==null || !current.ready || gains==null)return;
@@ -203,9 +248,10 @@ public class PlaybackService extends Service {
         }catch(RuntimeException ignored){releaseEq();}
     }
     private void loadArt(Slot slot,String src){
-        if(src.isEmpty() || src.equals(artUrl))return;
-        artUrl=src;
-        artWorker.execute(()->{if(slot.closed)return;try{Bitmap image=MainActivity.readArt(src);main.post(()->{if(slot==current && image!=null && src.equals(artUrl)){art=image;metadata();publish();}});}catch(Exception ignored){}});
+        String normalized=MainActivity.coverUrl(src);
+        if(normalized.isEmpty() || normalized.equals(artUrl))return;
+        artUrl=normalized;
+        artWorker.execute(()->{if(slot.closed)return;try{Bitmap image=MainActivity.readArt(normalized);main.post(()->{if(slot==current && image!=null && normalized.equals(artUrl)){art=image;metadata();publish();}});}catch(Exception ignored){}});
     }
     private void metadata(){
         JSONObject t=track(index);if(t==null)return;
