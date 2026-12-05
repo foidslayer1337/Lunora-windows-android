@@ -22,11 +22,17 @@ jobs:
         run: |
           $dest = New-Item package/Lunora/tools -ItemType Directory -Force
           $release = 'https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23'
-          Invoke-WebRequest "$release/yt-dlp.exe" -OutFile "$dest/yt-dlp.exe"
+          $archive = Join-Path $env:RUNNER_TEMP 'yt-dlp_win.zip'
+          Invoke-WebRequest "$release/yt-dlp_win.zip" -OutFile $archive
           $hashes = (Invoke-WebRequest "$release/SHA2-256SUMS").Content
           if ($hashes -is [byte[]]) { $hashes = [Text.Encoding]::UTF8.GetString($hashes) }
-          $match = [regex]::Match($hashes,'(?m)^([a-fA-F0-9]{64})\s+\*?yt-dlp\.exe\s*$')
-          if (!$match.Success -or (Get-FileHash "$dest/yt-dlp.exe").Hash -ne $match.Groups[1].Value) { throw 'yt-dlp checksum mismatch' }
+          $match = [regex]::Match($hashes,'(?m)^([a-fA-F0-9]{64})\s+\*?yt-dlp_win\.zip\s*$')
+          if (!$match.Success -or (Get-FileHash $archive).Hash -ne $match.Groups[1].Value) { throw 'yt-dlp checksum mismatch' }
+          $unpacked = Join-Path $env:RUNNER_TEMP 'lunora-resolver'
+          Expand-Archive -LiteralPath $archive -DestinationPath $unpacked
+          $exe = @(Get-ChildItem $unpacked -Recurse -Filter yt-dlp.exe -File)
+          if ($exe.Count -ne 1) { throw 'Expected one resolver executable' }
+          Copy-Item (Join-Path $exe[0].DirectoryName '*') $dest -Recurse
       - name: Test playback and sample memory usage
         run: ./desktop/Smoke.ps1 -App (Resolve-Path package/Lunora/Lunora.exe)
       - uses: actions/upload-artifact@v4

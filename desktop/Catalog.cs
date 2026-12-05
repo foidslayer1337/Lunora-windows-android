@@ -13,28 +13,45 @@ public sealed class Catalog
     private readonly SemaphoreSlim slots=new(2);
     private static string Text(JsonElement node,string key) =>
         node.TryGetProperty(key,out var v) && v.ValueKind==JsonValueKind.String ? v.GetString()! : "";
+    internal static string CoverUrl(string value)
+    {
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != "https"
+            || !uri.Host.EndsWith(".sndcdn.com", StringComparison.OrdinalIgnoreCase)) return value;
+        var path = Regex.Replace(uri.AbsolutePath, @"-(original|t\d+x\d+|large|crop)\.(png|jpe?g)$",
+            "-t300x300.jpg", RegexOptions.IgnoreCase);
+        return new UriBuilder(uri) { Path = path }.Uri.AbsoluteUri;
+    }
     private static string Image(JsonElement node)
     {
-        if(Text(node,"thumbnail") is {Length:>0} img) return img;
-        return node.TryGetProperty("thumbnails",out var list) && list.ValueKind==JsonValueKind.Array
-            ? list.EnumerateArray().Select(t=>Text(t,"url")).LastOrDefault(t=>t.StartsWith("https://")) ?? "" : "";
+        var url = Text(node, "thumbnail");
+        if (url.Length == 0 && node.TryGetProperty("thumbnails", out var images) && images.ValueKind == JsonValueKind.Array)
+            url = images.EnumerateArray().Select(t => Text(t, "url")).LastOrDefault(t => t.StartsWith("https://")) ?? "";
+        return CoverUrl(url);
+    }
+    private readonly Dictionary<string, (StreamInfo Stream, long Until)> addresses = new();
+    private readonly Dictionary<string, Lookup> lookups = new();
+    private sealed class Lookup
+    {
+        internal readonly CancellationTokenSource Stop = new();
+        internal Task<StreamInfo> Task = null!;
+        internal int Listeners;
     }
     private async Task<JsonDocument> Extract(string[] args,CancellationToken cancel)
     {
-        await slots.WaitAsync(cancel);
+        await slots.WaitAsync(cancel).ConfigureAwait(false);
         try
         {
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancel);
             timeout.CancelAfter(TimeSpan.FromSeconds(45));
             string exe=Path.Combine(AppContext.BaseDirectory,"tools","yt-dlp.exe");
             var start=new ProcessStartInfo(exe) { UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8 };
-            foreach(string arg in new[]{"--ignore-config","--encoding","utf-8","--no-warnings","--socket-timeout","10","--retries","1","--dump-single-json"}.Concat(args)) start.ArgumentList.Add(arg);
+            foreach(string arg in new[]{"--ignore-config","--simulate","--cache-dir",Path.Combine(Library.Folder,"extractor-cache"),"--encoding","utf-8","--no-warnings","--socket-timeout","10","--retries","1","--dump-single-json"}.Concat(args)) start.ArgumentList.Add(arg);
             using var proc=Process.Start(start) ?? throw new IOException("Nie udało się uruchomić wyszukiwania.");
             using var stop=timeout.Token.Register(()=>{ try{proc.Kill(true);}catch(InvalidOperationException){} });
             var output=proc.StandardOutput.ReadToEndAsync();
             var errors=proc.StandardError.ReadToEndAsync();
-            await proc.WaitForExitAsync();
-            string json=await output; await errors;
+            await proc.WaitForExitAsync().ConfigureAwait(false);
+            string json=await output.ConfigureAwait(false); await errors.ConfigureAwait(false);
             cancel.ThrowIfCancellationRequested();
             if(timeout.IsCancellationRequested)throw new TimeoutException("SoundCloud nie odpowiedział na czas.");
             if(proc.ExitCode!=0)throw new IOException("SoundCloud nie udostępnił wyniku. Spróbuj ponownie.");
@@ -54,16 +71,77 @@ public sealed class Catalog
             .Select(e=>new Song{Id=e.GetProperty("id").ToString(),Name=Text(e,"title"),Artist=Text(e,"uploader"),Image=Image(e)})
             .Where(s=>Regex.IsMatch(s.Id,@"^\d{1,16}$")).ToList();
     }
-    public async Task<StreamInfo> Resolve(Song song,CancellationToken ct)
+    public async Task<StreamInfo> Resolve(Song song, CancellationToken ct)
     {
-        if(song.FilePath.Length>0) return File.Exists(song.FilePath) ? new(song.FilePath,song.Image,"","") : throw new FileNotFoundException("Plik został przeniesiony lub usunięty.");
-        if(!Regex.IsMatch(song.Id,@"^\d{1,16}$"))throw new InvalidDataException("Błędny identyfikator nagrania.");
-        using var doc=await Extract(["--no-playlist","-f","bestaudio[protocol=https]/best[protocol=https]/bestaudio/best","--","https://api.soundcloud.com/tracks/"+song.Id],ct);
-        var root=doc.RootElement;
-        string url=Text(root,"url");
-        if(!Uri.TryCreate(url,UriKind.Absolute,out var uri)||uri.Scheme!="https")throw new IOException("Brak dostępnego strumienia.");
-        bool headers=root.TryGetProperty("http_headers",out var h)&&h.ValueKind==JsonValueKind.Object;
-        return new(url,Image(root),headers?Text(h,"User-Agent"):"",headers?Text(h,"Referer"):"");
+        ct.ThrowIfCancellationRequested();
+        if (song.FilePath.Length > 0) return File.Exists(song.FilePath)
+            ? new(song.FilePath, song.Image, "", "") : throw new FileNotFoundException("Plik został przeniesiony lub usunięty.");
+        if (!Regex.IsMatch(song.Id, @"^\d{1,16}$")) throw new InvalidDataException("Błędny identyfikator nagrania.");
+        Lookup lookup;
+        lock (lookups)
+        {
+            if (addresses.TryGetValue(song.Id, out var hit) && hit.Until > Environment.TickCount64) return hit.Stream;
+            if (!lookups.TryGetValue(song.Id, out lookup!))
+            {
+                lookup = new Lookup();
+                lookups[song.Id] = lookup;
+                lookup.Task = Task.Run(() => FindStream(song.Id, lookup));
+            }
+            lookup.Listeners++;
+        }
+        try { return await lookup.Task.WaitAsync(ct).ConfigureAwait(false); }
+        finally
+        {
+            lock (lookups)
+            {
+                if (--lookup.Listeners == 0 && !lookup.Task.IsCompleted && lookups.GetValueOrDefault(song.Id) == lookup)
+                {
+                    lookups.Remove(song.Id);
+                    lookup.Stop.Cancel();
+                }
+            }
+        }
+    }
+
+    private async Task<StreamInfo> FindStream(string id, Lookup lookup)
+    {
+        try
+        {
+            const string audio = "bestaudio[format_id!=download][ext~='^(m4a|aac|mp3|opus|ogg|webm|mp4)$']";
+            const string full = audio + "[format_id!*=preview]";
+            using var doc = await Extract(["--no-playlist", "-f", full + "/" + audio,
+                "--format-sort-force", "-S", "abr:96,tbr:96,+size,proto", "--", "https://api.soundcloud.com/tracks/" + id],
+                lookup.Stop.Token).ConfigureAwait(false);
+            var root = doc.RootElement;
+            string url = Text(root, "url");
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https") throw new IOException("Brak strumienia audio.");
+            bool headers = root.TryGetProperty("http_headers", out var h) && h.ValueKind == JsonValueKind.Object;
+            var info = new StreamInfo(url, Image(root), headers ? Text(h,"User-Agent") : "", headers ? Text(h,"Referer") : "");
+            lock (lookups)
+            {
+                if (lookups.GetValueOrDefault(id) == lookup)
+                {
+                    if (addresses.Count >= 12) addresses.Remove(addresses.MinBy(x => x.Value.Until).Key);
+                    addresses[id] = (info, Environment.TickCount64 + 240_000);
+                }
+            }
+            return info;
+        }
+        finally
+        {
+            lock (lookups)
+            {
+                if (lookups.GetValueOrDefault(id) == lookup) lookups.Remove(id);
+                lookup.Stop.Dispose();
+            }
+        }
+    }
+    public void Invalidate(Song song, StreamInfo stream)
+    {
+        lock (lookups)
+        {
+            if (addresses.TryGetValue(song.Id, out var entry) && entry.Stream.Url == stream.Url) addresses.Remove(song.Id);
+        }
     }
     public static string? PlaylistId(string text)
     {
