@@ -27,27 +27,31 @@ try {
   $deadline=(Get-Date).AddSeconds(35)
   do {Start-Sleep -Milliseconds 200;$proc.Refresh()} until($proc.MainWindowHandle -ne 0 -or (Get-Date) -gt $deadline)
   $root=[Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
-  Invoke-Control (Find-Id $root 'LibraryTab')
-  Start-Sleep -Milliseconds 200
-  Enter-First (Find-Id $root 'Shelf')
-  Start-Sleep -Milliseconds 300
-  $tracks=Find-Id $root 'Tracks'
-  $clock=Find-Id $root 'Clock'
-  $title=Find-Id $root 'MiniTitle'
-  $next=Find-Id $root 'Next'
   & logman start $counter -p 'Microsoft-Windows-Kernel-Network' 0xffffffffffffffff 5 -bs 64 -o $etl -ets
   if($LASTEXITCODE -ne 0){throw 'ETW network capture failed to start'}
   try {
+    Invoke-Control (Find-Id $root 'LibraryTab')
+    Start-Sleep -Milliseconds 200
+    Enter-First (Find-Id $root 'Shelf')
+    Start-Sleep -Milliseconds 300
+    $tracks=Find-Id $root 'Tracks'
+    $clock=Find-Id $root 'Clock'
+    $title=Find-Id $root 'MiniTitle'
+    $next=Find-Id $root 'Next'
+    $seek=(Find-Id $root 'Seek').GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)
+    $toggle=Find-Id $root 'Toggle'
     foreach($part in 0,1){
       $sw=[Diagnostics.Stopwatch]::StartNew()
       if($part -eq 0){Enter-First $tracks}else{Invoke-Control $next}
       $expected=@('The Following','Mezzo Valzer')[$part]
-      $started=$false;$decoded=$false
+      $started=$false;$decoded=$false;$firstProgress=$false;$playing=$false
       while($sw.Elapsed.TotalSeconds -lt 100){
         Get-Process -Name 'yt-dlp' -ErrorAction SilentlyContinue | ForEach-Object {$null=$ids.Add($_.Id)}
         $stamp=$clock.Current.Name
         if($title.Current.Name -eq $expected -and $stamp -match '^0:(\d\d) / '){
           $sec=[int]$Matches[1]
+          if(!$playing -and $toggle.Current.ItemStatus -eq 'Odtwarzanie'){Write-Output "TRACK $part playing_ui_ms=$($sw.ElapsedMilliseconds)";$playing=$true}
+          if(!$firstProgress -and $seek.Current.Value -gt 0 -and $sec -le 3){Write-Output "TRACK $part first_ui_progress_ms=$($sw.ElapsedMilliseconds)";$firstProgress=$true}
           if($sec -ge 1 -and $sec -le 3 -and !$started){Write-Output "TRACK $part first_visible_second_ms=$($sw.ElapsedMilliseconds)";$started=$true}
           if($started -and $sec -ge 30){$decoded=$true;break}
         }

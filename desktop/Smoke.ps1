@@ -83,7 +83,22 @@ try {
     Wait-Until { $switch.Current.ToggleState -ne $state } 'Equalizer switch did not change'
     Click-Id 'LibraryTab'
     Click-Id 'SearchTab'
-    Write-Output 'PASS pause, accessible seek, resume, previous/next, navigation and equalizer.'
+    Click-Id 'RowPlay'
+    Wait-Until { (Find-Control $root 'MiniTitle').Current.Name -eq 'First' } 'The play button on the first row did not start its track'
+    Click-Id 'RowOptions'
+    $itemName=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,'Dodaj do playlisty')
+    $itemType=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::MenuItem)
+    $item=[Windows.Automation.AndCondition]::new($itemName,$itemType)
+    $appWindows=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty,$process.Id)
+    Wait-Until {
+        foreach($window in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$appWindows)){
+            if($window.FindFirst([Windows.Automation.TreeScope]::Descendants,$item)){return $true}
+        }
+        return $false
+    } 'The track options did not open a playlist menu'
+    Add-Type -AssemblyName System.Windows.Forms
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Write-Output 'PASS pause, seek, resume, previous/next, row actions, navigation and equalizer.'
     # Try the public catalogue separately from deterministic offline playback.
     $box = Find-Control $root 'Query'
     $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('Professor Kliq')
@@ -100,7 +115,6 @@ try {
     if ($rows.Count -le 2) { Write-Warning "Live catalogue unavailable: $((Find-Control $root 'Status').Current.Name)"; return }
     $rows[0].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     $rows[0].SetFocus()
-    Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
     $deadline = (Get-Date).AddSeconds(55)
     do {

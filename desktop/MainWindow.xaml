@@ -22,11 +22,11 @@
     <DataTemplate x:Key="SongRow">
       <Grid MinHeight="48" Margin="4,0">
         <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="5*"/><ColumnDefinition Width="3*"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
-        <Button Style="{StaticResource IconAction}" Name="RowPlay" Width="34" Height="34" MinHeight="0" Padding="10" Click="RowPlayClick"
+        <Button Style="{StaticResource IconAction}" Name="RowPlay" AutomationProperties.AutomationId="RowPlay" Width="34" Height="34" MinHeight="0" Padding="10" Click="RowPlayClick"
             AutomationProperties.Name="{Binding Name, StringFormat='Odtwórz {0}'}" ToolTip="Odtwórz"><Path  Name="RowGlyph" Width="12" Height="12" Stretch="Uniform" Data="{StaticResource PlayIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" IsHitTestVisible="False"/></Button>
         <TextBlock Name="TrackName" Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" Margin="9,0,16,0"/>
         <TextBlock Grid.Column="2" Text="{Binding Artist}" Foreground="{StaticResource Muted}" Margin="0,0,8,0"/>
-        <Button Grid.Column="3" Name="RowOptions" Style="{StaticResource IconAction}" ToolTip="Opcje utworu" AutomationProperties.Name="Opcje utworu" Click="RowMenuClick"><Path  Width="17" Height="17" Stretch="Uniform" Data="{StaticResource MoreIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" IsHitTestVisible="False"/></Button>
+        <Button Grid.Column="3" Name="RowOptions" AutomationProperties.AutomationId="RowOptions" Style="{StaticResource IconAction}" ToolTip="Opcje utworu" AutomationProperties.Name="Opcje utworu" Click="RowMenuClick"><Path  Width="17" Height="17" Stretch="Uniform" Data="{StaticResource MoreIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" IsHitTestVisible="False"/></Button>
       </Grid>
       <DataTemplate.Triggers><DataTrigger Binding="{Binding Current}" Value="True">
         <Setter TargetName="TrackName" Property="Foreground" Value="{StaticResource Mint}"/>
@@ -68,9 +68,9 @@
         <Grid Name="SearchPage"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <Border CornerRadius="17" BorderThickness="1" BorderBrush="#3F5247" Padding="20,17,20,19">
             <Border.Background><ImageBrush ImageSource="Assets/Studio.jpg" Stretch="UniformToFill" AlignmentX="Right" AlignmentY="Center"/></Border.Background>
-            <Grid><Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Grid Name="HeroContent"><Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <TextBlock Text="Szukaj muzyki" FontSize="38" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,2,0,20" Foreground="#F6FAEE"/>
-              <Grid Grid.Row="1" MaxWidth="512" HorizontalAlignment="Stretch"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Grid Grid.Row="1" Width="{Binding ActualWidth, ElementName=HeroContent}" MaxWidth="512" HorizontalAlignment="Left"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Grid Margin="0,0,7,0"><TextBox Name="Query" MaxLength="200" Height="40" Background="#F11A201D" Padding="36,6,9,6" KeyDown="QueryKey" AutomationProperties.Name="Artysta, utwór lub link Spotify"/>
                   <Path HorizontalAlignment="Left" Margin="12,0,0,0" Width="15" Height="15" Stretch="Uniform" Data="{StaticResource SearchIcon}" Stroke="{StaticResource Muted}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False"/>
                   <TextBlock Name="QueryHint" Text="Utwór, wykonawca lub link Spotify" Foreground="{StaticResource Muted}" Margin="37,0,10,0" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=Query}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>

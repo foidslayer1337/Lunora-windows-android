@@ -162,7 +162,7 @@ public partial class MainWindow : Window
             var entry=new MenuItem{Header=label,IsEnabled=enabled};entry.Click+=(_,_)=>action();menu.Items.Add(entry);
         }
         Item(ReferenceEquals(audio.Current,song)&&audio.Wanted?"Wstrzymaj":"Odtwórz",()=>PlaySelected(list));
-        Item("Dodaj do playlisty",()=>ChooseList(song));
+        Item("Dodaj do playlisty",()=>ChooseList(song,list.ItemContainerGenerator.ContainerFromItem(song) as UIElement ?? list));
         if(list!=Tracks || detail is not {} playlist)return;
         int pos=playlist.Songs.IndexOf(song);
         Item("Przesuń wyżej",()=>MoveSong(song,-1),pos>0);
@@ -192,7 +192,12 @@ public partial class MainWindow : Window
         Shuffle.IsChecked=p.Shuffle;Misses.ItemsSource=p.Missing;Misses.Items.Refresh();
         MissPanel.Visibility=p.Missing.Count>0?Visibility.Visible:Visibility.Collapsed;MissPanel.Header="Bez dopasowania ("+p.Missing.Count+")";
     }
-    private void SaveDetail(){library.Save();if(detail!=null)ShowList(detail);}
+    private void SaveDetail()
+    {
+        library.Save();
+        if(LibraryPage.IsVisible){if(detail!=null)ShowList(detail);else ShowShelf();}
+        else if(SearchPage.IsVisible && showHome)Home();
+    }
     private void BackShelf(object s,RoutedEventArgs e)=>ShowShelf();
     private void PlaylistClick(object s,RoutedEventArgs e){if(s is Button {DataContext:Playlist p}){ShowList(p);e.Handled=true;}}
     private void ShelfKey(object s,KeyEventArgs e){if(e.Key==Key.Enter && s is ListBox {SelectedItem:Playlist p}){e.Handled=true;ShowList(p);}}
@@ -205,13 +210,13 @@ public partial class MainWindow : Window
         p.Songs.Add(new Song{Name=song.Name,Artist=song.Artist,Image=song.Image,Id=song.Id,FilePath=song.FilePath});audio.Sync(p);SaveDetail();Status.Text="Dodano do "+p.Name;
     }
     private void SaveCurrent(object s,RoutedEventArgs e){if(audio.Current is {} song && detail!=null)Add(song,detail);}
-    private void AddCurrent(object s,RoutedEventArgs e){if(audio.Current is {} song)ChooseList(song);}
-    private void ChooseList(Song song)
+    private void AddCurrent(object s,RoutedEventArgs e){if(audio.Current is {} song)ChooseList(song,AddCurrentButton);}
+    private void ChooseList(Song song,UIElement anchor)
     {
-        var menu=new ContextMenu();
+        var menu=new ContextMenu{PlacementTarget=anchor,Placement=PlacementMode.Bottom};
         foreach(var p in library.Playlists){var item=new MenuItem{Header=p.Name};item.Click+=(_,_)=>Add(song,p);menu.Items.Add(item);}
         var create=new MenuItem{Header="＋ Nowa playlista"};create.Click+=(_,_)=>{if(Prompt("Nowa playlista","Nazwa playlisty") is {} n){var p=new Playlist{Name=n};library.Playlists.Add(p);Add(song,p);}};menu.Items.Add(create);
-        menu.PlacementTarget=this;menu.IsOpen=true;
+        menu.IsOpen=true;
     }
     private void OpenFiles(object s,RoutedEventArgs e)
     {
@@ -220,7 +225,7 @@ public partial class MainWindow : Window
     }
     private void LoadFiles(IEnumerable<string> paths)
     {
-        try{var songs=paths.Where(File.Exists).Select(Library.Local).ToList();if(songs.Count==0)return;ShowResults(songs,"Pliki z komputera");Go(SearchPage);audio.Start(songs,0,null);}
+        try{var songs=paths.Where(File.Exists).Select(Library.Local).ToList();if(songs.Count==0)return;search?.Cancel();ShowResults(songs,"Pliki z komputera");Go(SearchPage);audio.Start(songs,0,null);}
         catch(Exception ex){Status.Text=ex.Message;}
     }
     private async void ImportClick(object s,RoutedEventArgs e)
@@ -271,6 +276,7 @@ public partial class MainWindow : Window
         TransportIcon.Data=(Geometry)FindResource(audio.Wanted?"PauseIcon":"PlayIcon");
         string action=audio.Wanted?"Wstrzymaj":"Odtwórz";
         Toggle.ToolTip=action;AutomationProperties.SetName(Toggle,action);
+        AutomationProperties.SetItemStatus(Toggle,audio.Playing?"Odtwarzanie":audio.Wanted?"Łączenie":song==null?"":"Wstrzymano");
         Toggle.IsEnabled=AddCurrentButton.IsEnabled=SaveCurrentButton.IsEnabled=song!=null;
         Prev.IsEnabled=audio.CanPrev; Next.IsEnabled=audio.CanNext;
         if(system!=null){

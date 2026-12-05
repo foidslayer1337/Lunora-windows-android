@@ -18,7 +18,16 @@ public sealed class Playback : IDisposable
     private Task retiring = Task.CompletedTask;
     private CancellationTokenSource? active, warm;
     private string? warmKey;
+    private StreamInfo? warmStream;
     private long warmedAt;
+    private Standby? standby;
+    private sealed class Standby(string key, StreamInfo stream, MediaPlayer player)
+    {
+        internal readonly string Key = key;
+        internal readonly StreamInfo Stream = stream;
+        internal readonly MediaPlayer Player = player;
+        internal bool Ready;
+    }
     private bool equalizerApplied, started, failed, disposed;
     private List<Song> queue = [];
     private int index = -1;
@@ -87,12 +96,25 @@ public sealed class Playback : IDisposable
         PrepareNext();Changed?.Invoke();
     }
     public void Skip(int step) => Select(index + step);
-    private void RetirePlayer()
+    private void Release(MediaPlayer previous)
+    {
+        // The native input thread can still be closing its HTTP connection.
+        var release = Task.Run(previous.Dispose);
+        retiring = retiring.IsCompleted ? release : Task.WhenAll(retiring, release);
+    }
+    private void RetirePlayer(bool handoff = false)
     {
         if (player is not {} previous) return;
         player = null;
-        // libvlc_release can wait for network I/O; finish it off the dispatcher.
-        retiring = Task.Run(() => previous.Dispose());
+        if (handoff && previous.IsPlaying) previous.SetPause(true);
+        Release(previous);
+    }
+    private static Media OpenMedia(LibVLC vlc, Song song, StreamInfo info)
+    {
+        var media = song.FilePath.Length > 0 ? new Media(vlc, info.Url, FromType.FromPath) : new Media(vlc, new Uri(info.Url));
+        if (info.UserAgent.Length > 0) media.AddOption(":http-user-agent=" + info.UserAgent);
+        if (info.Referer.Length > 0) media.AddOption(":http-referrer=" + info.Referer);
+        return media;
     }
 
     private async void Select(int pos, bool mayRetry = true)
@@ -101,30 +123,35 @@ public sealed class Playback : IDisposable
         var song = queue[pos];
         var run = new CancellationTokenSource();
         var ct = run.Token;
-        var address = catalog.Resolve(song, ct); // Join a speculative lookup before dropping its reference.
+        var prepared = standby?.Key == song.Key && standby.Ready && Environment.TickCount64 - warmedAt < 220_000 ? standby : null;
+        if (prepared != null) standby = null;
+        // Join the lookup before releasing its speculative listener.
+        var address = prepared == null ? catalog.Resolve(song, ct) : Task.FromResult(prepared.Stream);
         active?.Cancel(); active?.Dispose(); active = run;
         DropWarm();
         if (Current != null) { Current.Playing = false; Current.Current = false; }
-        RetirePlayer();
+        RetirePlayer(handoff: prepared != null);
         index = pos; Current = song; Wanted = true; failed = started = false; equalizerApplied = false;
         song.Current = true; song.Playing = true;
         var decoder = engine.Value;
         Changed?.Invoke();
-        Message?.Invoke(song.Id.Length > 0 ? "Łączenie z SoundCloud…" : "");
+        Message?.Invoke(prepared == null && song.Id.Length > 0 ? "Łączenie z SoundCloud…" : "");
         try
         {
             var info = await address;
             ct.ThrowIfCancellationRequested();
             var vlc = await decoder;
-            await retiring;
+            if (prepared == null) await retiring;
             ct.ThrowIfCancellationRequested();
             if (info.Image.Length > 0) song.Image = info.Image;
-            using var media = song.FilePath.Length > 0 ? new Media(vlc, info.Url, FromType.FromPath) : new Media(vlc, new Uri(info.Url));
-            if (info.UserAgent.Length > 0) media.AddOption(":http-user-agent=" + info.UserAgent);
-            if (info.Referer.Length > 0) media.AddOption(":http-referrer=" + info.Referer);
-            var current = new MediaPlayer(vlc);
+            var current = prepared?.Player ?? new MediaPlayer(vlc);
             player = current;
-            current.Media = media;
+            if (prepared == null)
+            {
+                using var media = OpenMedia(vlc, song, info);
+                current.Media = media;
+            }
+            else started = true;
             current.Volume = library.Volume;
             void Notify(Action fn) => dispatcher.BeginInvoke(new Action(() => { if (!disposed && player == current) fn(); }));
             current.EndReached += (_, _) => Notify(() =>
@@ -139,12 +166,13 @@ public sealed class Playback : IDisposable
                 Changed?.Invoke();
             });
             current.Paused += (_, _) => Notify(() => Changed?.Invoke());
-            long length = 0;
-            int nearEnd = 0;
+            long length = current.Length;
+            int settled = 0, nearEnd = 0;
             current.LengthChanged += (_, e) => Interlocked.Exchange(ref length, e.Length);
             current.TimeChanged += (_, e) =>
             {
                 long duration = Interlocked.Read(ref length);
+                if (e.Time >= 2500 && Interlocked.Exchange(ref settled, 1) == 0) Notify(PrepareNext);
                 if (duration > 0 && duration - e.Time <= 8000 && Interlocked.Exchange(ref nearEnd, 1) == 0) Notify(PrepareNext);
             };
             current.EncounteredError += (_, _) => Notify(() =>
@@ -163,6 +191,7 @@ public sealed class Playback : IDisposable
     private void Fail(string message)
     {
         failed = true; Wanted = false;
+        DropWarm();
         if (Current != null) Current.Playing = false;
         Message?.Invoke(message);
         Changed?.Invoke();
@@ -178,16 +207,54 @@ public sealed class Playback : IDisposable
     private void DropWarm()
     {
         warm?.Cancel();
-        warm = null; warmKey = null;
+        warm = null; warmKey = null; warmStream = null;
+        DiscardStandby();
+    }
+    private void DiscardStandby()
+    {
+        if (standby == null) return;
+        var previous = standby;
+        standby = null;
+        Release(previous.Player);
+    }
+    private async void PrimeNext(Song song, StreamInfo info)
+    {
+        if (standby != null || !Wanted || !CanNext || !Playing || Position < 2500 || queue[index + 1].Key != song.Key) return;
+        // Only the next queued stream can open, after the listener has stayed on this track.
+        // VLC pauses at the start; its regular small input buffers also apply here.
+        Standby? slot = null;
+        try
+        {
+            var vlc = await engine.Value;
+            using var media = OpenMedia(vlc, song, info);
+            media.AddOption(":start-paused");
+            slot = standby = new Standby(song.Key, info, new MediaPlayer(vlc));
+            void Post(Action fn) => dispatcher.BeginInvoke(new Action(() => { if (!disposed && standby == slot) fn(); }));
+            slot.Player.Paused += (_, _) => Post(() => slot.Ready = true);
+            slot.Player.EncounteredError += (_, _) => Post(DiscardStandby);
+            if (!slot.Player.Play(media)) { DiscardStandby(); return; }
+            await Task.Delay(3000);
+            if (standby == slot && !slot.Ready) DiscardStandby();
+        }
+        catch (Exception) { if (slot != null && standby == slot) DiscardStandby(); }
     }
     private async void Warm(Song? song)
     {
+        if (disposed) return;
         if (song == null || song.Id.Length == 0) { DropWarm(); return; }
-        if (warmKey == song.Key && Environment.TickCount64 - warmedAt < 220_000) return;
+        if (warmKey == song.Key && Environment.TickCount64 - warmedAt < 220_000)
+        {
+            if (warmStream != null) PrimeNext(song, warmStream);
+            return;
+        }
         DropWarm();
         var run = new CancellationTokenSource();
         warm = run; warmKey = song.Key; warmedAt = Environment.TickCount64;
-        try { await catalog.Resolve(song, run.Token); }
+        try
+        {
+            var stream = await catalog.Resolve(song, run.Token);
+            if (warm == run) { warmStream = stream; PrimeNext(song, stream); }
+        }
         catch (Exception) { if (warm == run) warmKey = null; }
         finally { if (warm == run) warm = null; run.Dispose(); }
     }
@@ -196,7 +263,7 @@ public sealed class Playback : IDisposable
         if (Current == null) return;
         if (play && (failed || player?.State == VLCState.Ended)) { Select(index); return; }
         Wanted = play; Current.Playing = play;
-        if (!play) { if (Playing) player!.SetPause(true); Message?.Invoke(""); }
+        if (!play) { DropWarm(); if (Playing) player!.SetPause(true); Message?.Invoke(""); }
         else { try { StartPrepared(); } catch (Exception ex) { Fail(ex.Message); return; } }
         Changed?.Invoke();
     }
