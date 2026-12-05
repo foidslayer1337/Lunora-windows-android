@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private SystemMediaTransportControls? system;
     private bool ready,seeking,settingPreset,updatingSeek;
     private int dragged=-1;
+    private int lastAudibleVolume=75;
     private Point miniStart;
     private readonly Dictionary<string,double[]> defaults=new(){["Płasko"]=[0,0,0,0,0,0],["Bas"]=[6,4,1,0,-1,0],["Wokal"]=[-3,-2,2,4,3,0],["Hip-hop"]=[5,3,-2,1,-1,4]};
     public MainWindow(string[] args)
@@ -42,7 +43,7 @@ public partial class MainWindow : Window
         audio=new(catalog,library,Dispatcher);audio.Changed+=Refresh;audio.Message+=s=>Status.Text=s;
         Volume.Value=library.Volume;EqOn.IsChecked=library.Eq;RefreshPresets();
         foreach(string hz in new[]{"60 Hz","150 Hz","400 Hz","1 kHz","2,4 kHz","15 kHz"})Bands.Children.Add(new TextBlock{Text=hz,HorizontalAlignment=HorizontalAlignment.Center,FontSize=12});
-        AttachMenu(Results); AttachMenu(Tracks); ready=true;
+        AttachMenu(Results); AttachMenu(Tracks); ready=true;UpdateVolumeButton();
         Query.TextChanged += (_,_) => RunSearch.IsEnabled = Query.Text.Trim().Length > 0;
         RunSearch.IsEnabled = false;
         Seek.AddHandler(Mouse.LostMouseCaptureEvent, new MouseEventHandler((_,_)=>CommitSeek()), true);
@@ -338,7 +339,20 @@ public partial class MainWindow : Window
     private void TogglePlay(object s,RoutedEventArgs e)=>audio.Toggle();
     private void MiniDown(object s,MouseButtonEventArgs e){miniStart=e.GetPosition(Mini);Mini.CaptureMouse();}
     private void MiniUp(object s,MouseButtonEventArgs e){if(!Mini.IsMouseCaptured)return;var dx=e.GetPosition(Mini).X-miniStart.X;Mini.ReleaseMouseCapture();if(Math.Abs(dx)>40)audio.Skip(dx<0?1:-1);else Go(PlayerPage);}
-    private void VolumeChanged(object s,RoutedPropertyChangedEventArgs<double> e){if(ready)audio.SetVolume((int)e.NewValue);}
+    private void ToggleMute(object s,RoutedEventArgs e)=>Volume.Value=Volume.Value>0?0:lastAudibleVolume;
+    private void VolumeChanged(object s,RoutedPropertyChangedEventArgs<double> e)
+    {
+        if(!ready)return;
+        audio.SetVolume((int)Math.Round(e.NewValue));UpdateVolumeButton();
+    }
+    private void UpdateVolumeButton()
+    {
+        bool audible=library.Volume>0;
+        if(audible)lastAudibleVolume=library.Volume;
+        string action=audible?"Wycisz":"Włącz dźwięk";
+        Mute.ToolTip=action;AutomationProperties.SetName(Mute,action);
+        SpeakerGlyph.Data=(Geometry)FindResource(audible?"VolumeIcon":"SilentIcon");
+    }
     private void SeekDown(object s,MouseButtonEventArgs e)=>seeking=true;
     private void SeekUp(object s,MouseButtonEventArgs e)=>CommitSeek();
     private void CommitSeek(){if(seeking){seeking=false;SeekToSlider();}}
@@ -359,7 +373,13 @@ public partial class MainWindow : Window
         }catch(System.Runtime.InteropServices.COMException){system=null;}
     }
     private void EqChanged(object s,RoutedEventArgs e){if(!ready)return;library.Eq=EqOn.IsChecked==true;audio.Equalize();library.Save();DrawCurve();}
-    private void RefreshPresets(){settingPreset=true;Preset.ItemsSource=new[]{"Ręcznie"}.Concat(defaults.Keys).Concat(library.Presets.Keys).ToArray();Preset.SelectedIndex=0;settingPreset=false;}
+    private void RefreshPresets()
+    {
+        settingPreset=true;
+        Preset.ItemsSource=new[]{"Ręcznie"}.Concat(defaults.Keys).Concat(library.Presets.Keys).ToArray();
+        Preset.SelectedItem=library.Presets.Concat(defaults).FirstOrDefault(p=>p.Value.SequenceEqual(library.Gains)).Key??"Ręcznie";
+        settingPreset=false;
+    }
     private void PresetChanged(object s,SelectionChangedEventArgs e)
     {
         if(!ready||settingPreset||Preset.SelectedItem is not string name)return;
@@ -380,13 +400,23 @@ public partial class MainWindow : Window
             var prev=BandPoint(0);ctx.BeginFigure(prev,false,false);
             for(int i=1;i<6;i++){var p=BandPoint(i);double mid=(prev.X+p.X)/2;ctx.BezierTo(new(mid,prev.Y),new(mid,p.Y),p,true,false);prev=p;}
         }
+        var fill=PathGeometry.CreateFromGeometry(geometry).Clone();
+        var area=fill.Figures[0];area.IsFilled=true;area.IsClosed=true;
+        area.Segments.Add(new LineSegment(new(BandPoint(5).X,h),false));
+        area.Segments.Add(new LineSegment(new(BandPoint(0).X,h),false));
+        EqCanvas.Children.Add(new System.Windows.Shapes.Path{Data=fill,Fill=(Brush)FindResource("EqualizerFill")});
         EqCanvas.Children.Add(new System.Windows.Shapes.Path{Data=geometry,Stroke=ink,StrokeThickness=3});
-        for(int i=0;i<6;i++){var pt=BandPoint(i);var dot=new Ellipse{Width=12,Height=12,Fill=ink};Canvas.SetLeft(dot,pt.X-6);Canvas.SetTop(dot,pt.Y-6);EqCanvas.Children.Add(dot);}
+        for(int i=0;i<6;i++){var pt=BandPoint(i);var dot=new Ellipse{Width=12,Height=12,Fill=ink,Stroke=grid,StrokeThickness=1.5};Canvas.SetLeft(dot,pt.X-6);Canvas.SetTop(dot,pt.Y-6);EqCanvas.Children.Add(dot);}
         EqCanvas.Opacity=library.Eq?1:.5;
     }
     private void EqDown(object s,MouseButtonEventArgs e){if(!ready)return;dragged=Math.Clamp((int)Math.Round(e.GetPosition(EqCanvas).X*6/Math.Max(1,EqCanvas.ActualWidth)-.5),0,5);EqCanvas.CaptureMouse();ChangeBand(e.GetPosition(EqCanvas).Y);}
     private void EqMove(object s,MouseEventArgs e){if(dragged>=0)ChangeBand(e.GetPosition(EqCanvas).Y);}
-    private void ChangeBand(double y){library.Gains[dragged]=Math.Clamp(Math.Round(12-(y-8)*24/(EqCanvas.ActualHeight-16)),-12,12);library.Eq=true;EqOn.IsChecked=true;Preset.SelectedIndex=0;audio.Equalize();DrawCurve();}
+    private void ChangeBand(double y)
+    {
+        double gain=Math.Clamp(Math.Round(12-(y-8)*24/(EqCanvas.ActualHeight-16)),-12,12);
+        if(library.Eq && library.Gains[dragged]==gain)return;
+        library.Gains[dragged]=gain;library.Eq=true;EqOn.IsChecked=true;Preset.SelectedIndex=0;audio.Equalize();DrawCurve();
+    }
     private void EqUp(object s,MouseButtonEventArgs e){if(EqCanvas.IsMouseCaptured)EqCanvas.ReleaseMouseCapture();}
     private void EqLost(object s,MouseEventArgs e){if(dragged>=0){dragged=-1;library.Save();}}
 }

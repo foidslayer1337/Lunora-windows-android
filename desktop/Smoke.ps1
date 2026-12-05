@@ -75,6 +75,12 @@ try {
     Wait-Until { (Find-Control $root 'MiniTitle').Current.Name -eq 'First' } 'Previous selected the wrong track'
     Click-Id 'Next'
     Wait-Until { (Find-Control $root 'MiniTitle').Current.Name -eq 'Second' } 'Next selected the wrong track'
+    $volume=(Find-Control $root 'Volume').GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)
+    $before=$volume.Current.Value
+    Click-Id 'Mute'
+    Wait-Until { $volume.Current.Value -eq 0 } 'Mute did not silence the player'
+    Click-Id 'Mute'
+    Wait-Until { $volume.Current.Value -eq $before } 'Unmute did not restore the volume'
     Click-Id 'PlayerTab'
     $eq=Find-Control $root 'EqOn'
     $switch=$eq.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
@@ -113,6 +119,8 @@ try {
         if ($rows.Count -gt 2) { break }
     } while ((Get-Date) -lt $deadline)
     if ($rows.Count -le 2) { Write-Warning "Live catalogue unavailable: $((Find-Control $root 'Status').Current.Name)"; return }
+    $expectedName=(Find-Control $rows[0] 'TrackName').Current.Name
+    if(!$expectedName){throw 'Missing title on the first search result'}
     $rows[0].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     $rows[0].SetFocus()
     [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
@@ -121,13 +129,13 @@ try {
         Start-Sleep -Milliseconds 500
         $name = (Find-Control $root 'MiniTitle').Current.Name
         $stamp = (Find-Control $root 'Clock').Current.Name
-        if ($name -ne 'Second' -and $stamp -match '^0:0[2-9] / ') {
+        if ($name -eq $expectedName -and $stamp -match '^0:0[2-9] / ') {
             $process.Refresh()
             Write-Output "PASS SoundCloud playback; steady application working set $([Math]::Round($process.WorkingSet64/1MB,1)) MiB."
             return
         }
     } while ((Get-Date) -lt $deadline)
-    Write-Warning "Live playback not confirmed: $((Find-Control $root 'Status').Current.Name)"
+    throw "Live track did not start: $expectedName. $((Find-Control $root 'Status').Current.Name)"
 } finally {
     if (!$process.HasExited) { [void]$process.CloseMainWindow(); if (!$process.WaitForExit(6000)) { $process.Kill() } }
 }

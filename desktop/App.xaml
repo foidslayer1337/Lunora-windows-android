@@ -7,6 +7,10 @@
     <SolidColorBrush x:Key="Mint" Color="#C1F4A1"/>
     <SolidColorBrush x:Key="Panel" Color="#202724"/>
     <SolidColorBrush x:Key="Line" Color="#38413D"/>
+    <LinearGradientBrush x:Key="EqualizerFill" StartPoint="0,0" EndPoint="0,1">
+      <GradientStop Color="#509EE78B" Offset="0"/>
+      <GradientStop Color="#049EE78B" Offset="1"/>
+    </LinearGradientBrush>
     <Style TargetType="TextBlock">
       <Setter Property="VerticalAlignment" Value="Center"/>
       <Setter Property="TextTrimming" Value="CharacterEllipsis"/>

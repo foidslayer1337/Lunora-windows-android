@@ -10,6 +10,11 @@
     <Version>2.1.0</Version>
     <ApplicationIcon>Lunora.ico</ApplicationIcon>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <VlcWindowsX64Enabled>true</VlcWindowsX64Enabled>
+    <VlcWindowsX86Enabled>false</VlcWindowsX86Enabled>
+    <VlcWindowsArm64Enabled>false</VlcWindowsArm64Enabled>
+  </PropertyGroup>
   <ItemGroup>
     <Resource Include="Assets/Studio.jpg" />
     <PackageReference Include="LibVLCSharp" Version="3.10.2" />
