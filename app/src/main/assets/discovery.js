@@ -135,7 +135,7 @@ function libraryProfile() {
     tracks.set(key, song); recordings.add(recording(song));
     if (!artistOf(song)) untitledArtists.add(normalized(titleOf(song)));
   }
-  const keys = [...tracks.keys()].sort();
+  const keys = [...tracks].map(([key,song]) => key+'|'+recording(song)).sort();
   let hash = 2166136261;
   for (const key of keys) for (const ch of key + '\n') hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
   return {tracks, recordings, untitledArtists, id:keys.length + '-' + (hash >>> 0)};
@@ -149,11 +149,14 @@ function discoverSeeds(profile, turn) {
   }
   const ranked = [...groups.values()].sort((a,b) => b.length-a.length);
   if (!ranked.length) return [];
-  const count = Math.min(3, ranked.length);
-  // Keep the most represented artist, rotate the other places across the library.
-  const groupsToUse = [ranked[0]];
-  for (let i=0; i<count-1; i++) groupsToUse.push(ranked[1+(turn+i)%(ranked.length-1)]);
-  return groupsToUse.map(group => group[turn % group.length]);
+  // Give frequently saved artists a place, then rotate the other seeds across the library.
+  const topCount = ranked.filter(group=>group.length===ranked[0].length).length;
+  const first = ranked.splice(turn % topCount, 1)[0], chosen = [first];
+  for (let i=0; i<Math.min(2,ranked.length); i++) chosen.push(ranked[(turn+i)%ranked.length]);
+  const songs = [];
+  for (let offset=0; songs.length<3 && offset<Math.max(...chosen.map(g=>g.length)); offset++)
+    for (const group of chosen) if (songs.length<3 && offset<group.length) songs.push(group[(turn+offset)%group.length]);
+  return songs;
 }
 function mixFeed(groups, profile, turn) {
   const used = new Set(profile.tracks.keys()), titles = new Set(profile.recordings), rows = [];
@@ -204,7 +207,7 @@ async function refreshFeed(manual) {
     return;
   }
   const same = feedCache?.profile === profile.id;
-  const cached = Array.isArray(feedCache?.rows) ? mixFeed([feedCache.rows], profile, 0) : [];
+  const cached = same && Array.isArray(feedCache.rows) ? mixFeed([feedCache.rows], profile, 0) : [];
   if (cached.length && !manual) displayFeed(cached, feedCache.note, 'saved-'+profile.id+'-'+feedCache.at);
   if (!manual && same && cached.length && Date.now()-feedCache.at < feedLifetime) return;
   if (!manual && failedProfile===profile.id && Date.now()<retryFeedAt) return;
@@ -225,12 +228,16 @@ async function refreshFeed(manual) {
     if (remote.length) {
       try { related = await read('/related?ids='+remote.map(s=>s.soundcloud.slice(3)).join(',')); } catch (e) { if(run.signal.aborted)throw e; }
     }
-    const groups = [];
+    const groups = [], searches = new Map();
     for (const seed of seeds) {
       if (run.signal.aborted) return;
       let group = related.filter(s=>s.seed === seed.soundcloud && !!s.seed);
       if (!mixFeed([group],profile,0).length) {
-        try { group = await read('/catalog?q='+encodeURIComponent((artistOf(seed)||titleOf(seed)).slice(0,200))); }
+        const query = (artistOf(seed)||titleOf(seed)).slice(0,200);
+        try {
+          if (!searches.has(query)) searches.set(query, read('/catalog?q='+encodeURIComponent(query)));
+          group = await searches.get(query);
+        }
         catch(e) { if(run.signal.aborted)throw e; }
       }
       groups.push(group);
