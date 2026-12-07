@@ -198,4 +198,41 @@ public class PlaybackRegressionTest {
             test.runOnMainSync(activity::finish);
         }
     }
+
+    @Test public void recommendsFromSavedTracksAndShowsDurationsBeforePlayback() throws Exception {
+        MainActivity activity=openPlayer();
+        try {
+            waitFor("typeof window.nativeUpdate==='function'");
+            js("window.savedTestLists=playlists;window.savedFeed=localStorage.getItem(feedStore);stopDiscovery();"
+                +"feedCache=null;feedPaint='';window.catalogCalls=[];"
+                +"const fixture=(id,name,ms,seed)=>({soundcloud:'sc:'+id,name,artist:'Artist '+id,image:'mark.svg',durationMs:ms,seed});"
+                +"const one=fixture(11,'Saved',0),two=fixture(22,'Second',125000);"
+                +"playlists=[{name:'Cardio',tracks:[one,two]}];"
+                +"const originFetch=window.fetch;window.fetch=async (url,...args)=>{catalogCalls.push(String(url));"
+                +"if(url.startsWith('/related?'))return {json:async()=>[one,fixture(33,'New',83000,'sc:11'),"
+                +"fixture(33,'New',83000,'sc:22'),fixture(44,'Long',3661000,'sc:22')]};"
+                +"if(url.startsWith('/track-info?'))return {json:async()=>[fixture(11,'Saved',201000)]};"
+                +"if(url.startsWith('/catalog?'))return {json:async()=>[fixture(55,'Find me',93000)]};"
+                +"return originFetch(url,...args)}; load('');");
+            waitFor("document.querySelectorAll('#feedRows .songline').length===2");
+            assertEquals("true", js("[...document.querySelectorAll('#feedRows time')].map(n=>n.textContent).sort().join(',')==='1:23,1:01:01'.split(',').sort().join(',')"));
+            assertEquals("true", js("!byId('feedRows').textContent.includes('Saved')"));
+            js("document.querySelector('[data-page=libraryPage]').click();byId('libraryCards').firstChild.click()");
+            waitFor("byId('tracks').querySelector('time')?.textContent==='3:21'");
+            assertEquals("125000", js("JSON.parse(localStorage.getItem('playlists'))[0].tracks[1].durationMs"));
+            assertEquals("201000", js("JSON.parse(localStorage.getItem('playlists'))[0].tracks[0].durationMs"));
+            js("document.querySelector('[data-page=searchPage]').click();load('Find me')");
+            waitFor("byId('results').querySelector('time')?.textContent==='1:33'");
+            js("load('')");
+            waitFor("!byId('discovery').hidden && byId('feedRows').children.length===2");
+            assertEquals("1", js("catalogCalls.filter(u=>u.startsWith('/related?')).length"));
+            assertEquals("false", js("catalogCalls.some(u=>u.startsWith('/listen')||u.startsWith('/resolve'))"));
+            js("window.fixtureQueue=null;play=(list,i)=>{fixtureQueue=list[i].name};byId('feedRows').querySelector('button').click()");
+            assertEquals("true",js("['Long','New'].includes(fixtureQueue)"));
+        } finally {
+            js("stopDiscovery();if(window.savedTestLists){playlists=savedTestLists;persist(false);}"
+                +"if(window.savedFeed)localStorage.setItem(feedStore,savedFeed);else localStorage.removeItem(feedStore)");
+            test.runOnMainSync(activity::finish);
+        }
+    }
 }
