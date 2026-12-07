@@ -29,9 +29,12 @@ public class MainActivity extends Activity {
         view.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if ("https".equals(uri.getScheme()) && "appassets.androidplatform.net".equals(uri.getHost())
-                        && "/catalog".equals(uri.getPath())) return searchMusic(uri.getQueryParameter("q"));
                 if ("https".equals(uri.getScheme()) && "appassets.androidplatform.net".equals(uri.getHost())) {
+                    switch (uri.getPath() == null ? "" : uri.getPath()) {
+                        case "/catalog": case "/related": case "/track-info": case "/legacy-duration":
+                            return catalogResponse(uri);
+                        case "/local-info": return savedLocalInfo(uri.getQueryParameter("uri"));
+                    }
                     if ("/art".equals(uri.getPath())) return soundcloudArt(uri.getQueryParameter("id"));
                     if ("/local-art".equals(uri.getPath())) return localArt(uri.getQueryParameter("key"));
                     if ("/playlist".equals(uri.getPath())) return spotifyPlaylist(uri.getQueryParameter("id"));
@@ -133,7 +136,8 @@ public class MainActivity extends Activity {
                 org.json.JSONObject t=raw.optJSONObject(i);
                 if(t==null || !t.optString("uri").matches("spotify:track:[A-Za-z0-9]{22}"))continue;
                 tracks.put(new org.json.JSONObject().put("id",t.getString("uri").substring(14))
-                    .put("name",t.getString("title")).put("artist",t.optString("subtitle")));
+                    .put("name",t.getString("title")).put("artist",t.optString("subtitle"))
+                    .put("durationMs",Math.max(0,t.optLong("duration",0))));
             }
             return json(new org.json.JSONObject().put("name",entity.optString("title","Spotify"))
                 .put("tracks",tracks).put("visible",raw.length()).toString());
@@ -152,26 +156,27 @@ public class MainActivity extends Activity {
         } catch(Exception error){return json("{}");}
         finally{if(connection!=null)connection.disconnect();}
     }
-    private WebResourceResponse searchMusic(String query) {
+    private WebResourceResponse catalogResponse(Uri uri) {
         try {
-            if(query==null || query.trim().isEmpty() || query.length()>200) return json("[]");
-            com.yausername.youtubedl_android.YoutubeDL engine=com.yausername.youtubedl_android.YoutubeDL.getInstance();
-            engine.init(getApplicationContext());
-            com.yausername.youtubedl_android.YoutubeDLRequest command=new com.yausername.youtubedl_android.YoutubeDLRequest("scsearch12:"+query);
-            AudioStreams.configureCache(this,command);
-            command.addOption("--flat-playlist");command.addOption("--dump-single-json");command.addOption("--socket-timeout","10");
-            org.json.JSONArray entries=new org.json.JSONObject(engine.execute(command).getOut()).getJSONArray("entries");
-            org.json.JSONArray result=new org.json.JSONArray();
-            for(int i=0;i<entries.length();i++){
-                org.json.JSONObject song=entries.optJSONObject(i);
-                if(song==null || !song.optString("id").matches("[0-9]{1,16}"))continue;
-                result.put(new org.json.JSONObject().put("soundcloud","sc:"+song.getString("id"))
-                    .put("name",song.optString("title")).put("artist",song.optString("uploader","SoundCloud"))
-                    .put("image",artwork(song)));
+            switch (uri.getPath()) {
+                case "/catalog": return json(TrackCatalog.search(this, uri.getQueryParameter("q")).toString());
+                case "/legacy-duration": return json(new org.json.JSONObject()
+                    .put("durationMs", TrackCatalog.legacyDuration(this, uri.getQueryParameter("id"))).toString());
+                default: return json(TrackCatalog.batch(this, "/related".equals(uri.getPath()) ? "related" : "tracks",
+                    uri.getQueryParameter("ids")).toString());
             }
-            return json(result.toString());
-        } catch(Exception error){return json("{\"unavailable\":true}");}
+        } catch (Exception error) { return json("{\"unavailable\":true}"); }
     }
+
+    private WebResourceResponse savedLocalInfo(String value) {
+        if (value == null || value.length() > 4096) return json("{}");
+        Uri uri = Uri.parse(value);
+        if (!"content".equals(uri.getScheme())) return json("{}");
+        for (android.content.UriPermission permission : getContentResolver().getPersistedUriPermissions())
+            if (permission.isReadPermission() && uri.equals(permission.getUri())) return readLocal(uri, false);
+        return json("{}");
+    }
+
     private WebResourceResponse soundcloudArt(String id){
         if(id==null || !id.matches("sc:[0-9]{1,16}"))return json("{}");
         java.net.HttpURLConnection conn=null;
@@ -205,21 +210,30 @@ public class MainActivity extends Activity {
     private WebResourceResponse localArt(String key){
         Uri uri=selectedFile;
         if(uri==null || key==null || !key.equals(selectedArtKey))return json("{}");
+        return readLocal(uri, true);
+    }
+    private WebResourceResponse readLocal(Uri uri, boolean includeArt) {
+        org.json.JSONObject info = new org.json.JSONObject();
         android.media.MediaMetadataRetriever tags=new android.media.MediaMetadataRetriever();
         try{
             tags.setDataSource(this,uri);
+            info.put("durationMs",Long.parseLong(java.util.Objects.toString(
+                tags.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION),"0")));
+            info.put("name",tags.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE));
+            info.put("artist",tags.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST));
+            if (!includeArt) return json(info.toString());
             byte[] raw=tags.getEmbeddedPicture();
-            if(raw==null)return json("{}");
+            if(raw==null)return json(info.toString());
             android.graphics.BitmapFactory.Options opt=new android.graphics.BitmapFactory.Options();
             opt.inJustDecodeBounds=true;
             android.graphics.BitmapFactory.decodeByteArray(raw,0,raw.length,opt);
             opt.inJustDecodeBounds=false;opt.inSampleSize=1;
             while(Math.max(opt.outWidth,opt.outHeight)/opt.inSampleSize>384)opt.inSampleSize*=2;
             android.graphics.Bitmap bmp=android.graphics.BitmapFactory.decodeByteArray(raw,0,raw.length,opt);
-            if(bmp==null)return json("{}");
+            if(bmp==null)return json(info.toString());
             java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
             bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG,75,bytes);bmp.recycle();
-            return json(new org.json.JSONObject().put("image","data:image/jpeg;base64,"+
+            return json(info.put("image","data:image/jpeg;base64,"+
                 android.util.Base64.encodeToString(bytes.toByteArray(),android.util.Base64.NO_WRAP)).toString());
         }catch(Exception e){return json("{}");}
         finally{try{tags.release();}catch(Exception ignored){}}
@@ -368,7 +382,7 @@ public class MainActivity extends Activity {
         notifications.notify(19,note.build());
     }
     @Override public void onBackPressed(){
-        view.evaluateJavascript("typeof backToShelf==='function' && backToShelf()", value->{
+        view.evaluateJavascript("typeof backToShelf==='function' && (backToShelf() || backToFeed())", value->{
             if(!"true".equals(value))super.onBackPressed();
         });
     }

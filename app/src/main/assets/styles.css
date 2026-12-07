@@ -166,3 +166,11 @@ nav#tabs.dragging[data-gesture]::before {transform:translateX(var(--finger,0%)) 
 .meter i:nth-child(2) {height:16px;animation-delay:-.4s}
 .meter i:last-child {height:9px;animation-delay:-.2s}
 @keyframes pulseBar {to{transform:scaleY(.35)}}
+
+.feedHead {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:22px 0 4px}
+.feedHead h2 {margin:0;font-size:25px}
+.feedHead button {font-size:13px;border-radius:22px;min-height:44px;padding:8px 15px;color:var(--mint)}
+#feedNote {font-size:13px;line-height:1.45;color:var(--muted);margin:0 0 10px;overflow-wrap:anywhere}
+.trackDuration {flex:none;min-width:3ch;white-space:nowrap;text-align:right;font-size:13px;font-weight:550;font-variant-numeric:tabular-nums;color:var(--muted)}
+.currentTrack .trackDuration {color:var(--mint)}
+#missingRows a {display:flex;align-items:center;justify-content:space-between;gap:10px}

@@ -33,3 +33,16 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: ./gradlew :app:connectedDebugAndroidTest || { find app/build/outputs/androidTest-results -name 'TEST-*.xml' -exec cat {} +; exit 1; }
+      - name: Build playlist-preserving USB update
+        run: |
+          ./gradlew :app:assembleDebug -PlunoraMobileInstall
+          mkdir -p usb
+          cp app/build/outputs/apk/debug/app-debug.apk usb/Lunora-Mobile.apk
+          cp tools/android-update/{Install.ps1,copy-library.sh} usb/
+          sed 's/$/\r/' tools/android-update/Instaluj-Lunore.cmd > usb/Instaluj-Lunore.cmd
+          signer=$(find "$ANDROID_HOME/build-tools" -path '*/lib/apksigner.jar' | sort -V | tail -1)
+          cp "$signer" usb/apksigner.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lunora-Android-USB
+          path: usb/
