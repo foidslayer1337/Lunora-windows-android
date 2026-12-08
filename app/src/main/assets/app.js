@@ -28,6 +28,20 @@ let nativeToken = '', nativeState = {}, receivedAt = 0;
 function nativeCommand(command, args = {}) {
   window.LunoraMedia?.postMessage(JSON.stringify({command,...args}));
 }
+// The web fallback may play local blobs as well as network sources.
+let webAudible=false;
+function webListening(playing) {
+  const song=queue[index];
+  if (playing && (nativeToken || !song || audio.paused || audio.ended || audio.seeking || audio.readyState<3)) return;
+  if (playing===webAudible) return;
+  webAudible=playing;
+  const track=playing ? {name:song.name,artist:song.artist,soundcloud:song.soundcloud,video:song.video,
+    fileKey:song.fileKey,documentUri:song.documentUri,src:song.src} : undefined;
+  nativeCommand('webListening',{playing,track});
+}
+for (const event of ['playing','seeked']) audio.addEventListener(event,()=>webListening(true));
+for (const event of ['pause','waiting','seeking','ended','error','emptied']) audio.addEventListener(event,()=>webListening(false));
+window.addEventListener('pagehide',()=>webListening(false));
 function nativeTracks() {
   return queue.map(({name,artist,soundcloud,video,fileKey,documentUri,image,importKey,durationMs}) =>
     ({name,artist,soundcloud,video,fileKey,documentUri,image:coverUrl(image),importKey,durationMs}));
@@ -85,6 +99,7 @@ function highlightTrack() {
 async function play(list, position, playlist = list === queue ? queuePlaylist : null) {
   const song = list[position];
   if (!song) return;
+  webListening(false);
   if(list!==queue)webQueue=false;
   clearTimeout(startupTimer);
   const useNative = !webQueue && window.LunoraMedia && list.every(t => t.soundcloud || t.video || t.documentUri);
@@ -383,7 +398,31 @@ byId('saveEq').onclick=()=>nameSheet('Zapisz preset','',name=>{
 });
 presetButtons();drawEq();new ResizeObserver(drawEq).observe(graph);
 
-function showPage(id){ for(const tab of document.querySelectorAll('[data-page]')){const active=tab.dataset.page===id;byId(tab.dataset.page).hidden=!active;if(active)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');} window.scrollTo(0,0);if(id==='searchPage')scheduleFeed();else stopDiscovery(); }
+let statsTimer, statsRequest;
+async function refreshStats() {
+  clearTimeout(statsTimer);
+  if (document.hidden || byId('statsPage').hidden) {
+    statsRequest?.abort();statsRequest=null;return;
+  }
+  if (statsRequest) return;
+  const request=new AbortController();statsRequest=request;
+  try {
+    const data=await (await fetch('/listening-stats',{cache:'no-store',signal:request.signal})).json();
+    if (request.signal.aborted) return;
+    if (!Number.isFinite(data.totalMs)) throw Error('stats');
+    const minutes=Math.floor(data.totalMs/60000);
+    byId('statMinutes').textContent=data.totalMs>0 && !minutes ? '<1' : minutes.toLocaleString('pl-PL');
+    byId('statTrack').textContent=data.favorite?.name || 'Jeszcze tu cicho';
+    byId('statArtist').textContent=data.favorite?.artist || '';
+    byId('statTrackTime').textContent=data.favorite ? 'Czas słuchania · '+durationText(data.favorite.ms)
+      : 'Włącz muzykę, a pojawi się tu Twój faworyt.';
+    byId('statsStatus').textContent='';
+  } catch { if(!request.signal.aborted)byId('statsStatus').textContent='Nie udało się odczytać statystyk.'; }
+  finally {
+    if (statsRequest===request) {statsRequest=null;statsTimer=setTimeout(refreshStats,5000);}
+  }
+}
+function showPage(id){ for(const tab of document.querySelectorAll('[data-page]')){const active=tab.dataset.page===id;byId(tab.dataset.page).hidden=!active;if(active)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');} window.scrollTo(0,0);refreshStats();if(id==='searchPage')scheduleFeed();else stopDiscovery(); }
 const tabBar = byId('tabs');
 const pageTabs = Array.from(tabBar.querySelectorAll('[data-page]'));
 function activateTab(tab) {
@@ -713,7 +752,7 @@ window.nativeUpdate = data => {
 byId('islandArt').addEventListener('load',()=>{
   if(nativeToken)nativeCommand('art',{token:nativeToken,index,image:byId('islandArt').currentSrc});
 });
-document.addEventListener('visibilitychange',()=>{if(document.hidden)stopDiscovery();else {nativeCommand('snapshot');scheduleFeed();scheduleInfo();}});
+document.addEventListener('visibilitychange',()=>{refreshStats();if(document.hidden)stopDiscovery();else {nativeCommand('snapshot');scheduleFeed();scheduleInfo();}});
 window.addEventListener('online',()=>{failedProfile='';retryAfter.clear();scheduleFeed();scheduleInfo();});
 audio.addEventListener('loadedmetadata',()=>{if(!nativeToken && audio.currentSrc)playbackDuration(queue[index],audio.duration*1000);});
 setInterval(()=>{if(nativeToken && !document.hidden && nativeState.playing)renderNativeClock();},400);

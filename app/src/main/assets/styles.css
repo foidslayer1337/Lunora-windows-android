@@ -109,10 +109,11 @@ footer.refracting {backdrop-filter:url("#dock-lens") saturate(160%) blur(3px)}
 #miniArt {width:34px;height:34px;margin-left:5px}
 #now {flex:1;text-align:left}
 #tabs {position:relative;display:flex;padding:4px 0 1px;isolation:isolate}
-#tabs::before {content:"";position:absolute;z-index:-1;left:0;top:5px;bottom:1px;width:33.333%;border:1px solid #ebfff84a;border-radius:20px;box-shadow:inset 0 1px 1px #fff4;background:linear-gradient(125deg,#d9ffff38,#bec5ff15);transition:transform .32s cubic-bezier(.2,.8,.2,1.08);box-sizing:border-box}
+#tabs::before {content:"";position:absolute;z-index:-1;left:0;top:5px;bottom:1px;width:25%;border:1px solid #ebfff84a;border-radius:20px;box-shadow:inset 0 1px 1px #fff4;background:linear-gradient(125deg,#d9ffff38,#bec5ff15);transition:transform .32s cubic-bezier(.2,.8,.2,1.08);box-sizing:border-box}
 #tabs:has([data-page=libraryPage][aria-current])::before {transform:translateX(100%)}
 #tabs:has([data-page=playerPage][aria-current])::before {transform:translateX(200%)}
-#tabs button {flex:1;padding:8px 0;font-size:14px;color:var(--muted)}
+#tabs:has([data-page=statsPage][aria-current])::before {transform:translateX(300%)}
+#tabs button {flex:1;min-width:0;padding:8px 0;font-size:clamp(12px,3.3vw,14px);color:var(--muted)}
 #tabs [aria-current] {color:white}
 dialog {width:min(420px,calc(100% - 24px));max-height:80vh;color:var(--ink);padding:20px;background-color:#182132eb}
 dialog::backdrop {background:#060a16a8}
@@ -174,3 +175,15 @@ nav#tabs.dragging[data-gesture]::before {transform:translateX(var(--finger,0%)) 
 .trackDuration {flex:none;min-width:3ch;white-space:nowrap;text-align:right;font-size:13px;font-weight:550;font-variant-numeric:tabular-nums;color:var(--muted)}
 .currentTrack .trackDuration {color:var(--mint)}
 #missingRows a {display:flex;align-items:center;justify-content:space-between;gap:10px}
+
+.minutesCard,.favoriteCard {position:relative;overflow:hidden;padding:clamp(20px,5vw,32px);border-radius:26px;margin:12px 0}
+.minutesCard {isolation:isolate;background:radial-gradient(ellipse at 90% 15%,#8feac62e,transparent 58%),var(--glass)}
+.minutesCard::after {content:"";position:absolute;z-index:-1;right:-4.7rem;bottom:-6rem;width:16rem;height:16rem;border-radius:50%;border:1px solid #c1fff32b;box-shadow:0 0 0 13px #d3fff20a,0 0 0 14px #b4fff026,0 0 0 28px #d3fff206,0 0 0 29px #b4fff01b}
+.minutesCard h2,.favoriteCard h2 {margin:0 0 15px;font-size:16px;letter-spacing:0;font-weight:560;color:var(--muted)}
+.statValue {display:flex;align-items:baseline;gap:8px;color:var(--mint);line-height:1.04;font-variant-numeric:tabular-nums}
+.statValue strong {font-size:clamp(50px,14vw,82px);letter-spacing:-.065em;font-weight:700}
+.statValue span {font-size:22px}
+.statCaption,#statTrackTime,#statsStatus {color:var(--muted);font-size:14px;margin-top:12px}
+#statTrack {font-size:clamp(23px,6vw,34px);line-height:1.16;letter-spacing:-.035em;overflow-wrap:anywhere}
+#statArtist {margin:5px 0;color:var(--mint);overflow-wrap:anywhere}
+#statsStatus:empty {display:none}

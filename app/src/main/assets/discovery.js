@@ -158,24 +158,22 @@ function discoverSeeds(profile, turn) {
     for (const group of chosen) if (songs.length<3 && offset<group.length) songs.push(group[(turn+offset)%group.length]);
   return songs;
 }
-function mixFeed(groups, profile, turn) {
-  const used = new Set(profile.tracks.keys()), titles = new Set(profile.recordings), rows = [];
-  const buckets = groups.map(group => {
-    if (!group.length) return [];
-    const start = turn % group.length;
-    return group.slice(start).concat(group.slice(0,start));
-  });
-  const longest = Math.max(0, ...buckets.map(g=>g.length));
-  for (let i=0; i<longest && rows.length<12; i++) for (const bucket of buckets) {
-    const song = bucket[i];
-    if (!song?.soundcloud || !song.name || used.has(song.soundcloud) || titles.has(recording(song))
-        || profile.untitledArtists.has(normalized(titleOf(song)))) continue;
-    used.add(song.soundcloud); titles.add(recording(song)); rows.push(song);
-    if (rows.length === 12) break;
+function enrichSeeds(seeds, metadata) {
+  const byKey = new Map(metadata.map(song=>[trackKey(song),song]));
+  let changed = false;
+  for (const seed of seeds) {
+    const result = byKey.get(trackKey(seed));
+    if (!result) continue;
+    for (const field of ['genre','tags','bpm','waveform']) {
+      if (result[field] != null && JSON.stringify(result[field]) !== JSON.stringify(seed[field])) {
+        seed[field] = result[field]; changed = true;
+      }
+    }
+    seed.styleChecked = Date.now(); changed = true;
   }
-  return rows;
+  if (changed) try {persist(false);} catch {}
 }
-const feedStore = 'lunora-discovery-v1', feedLifetime = 24 * 60 * 60 * 1000;
+const feedStore = 'lunora-discovery-v2', feedLifetime = 24 * 60 * 60 * 1000;
 let feedCache;
 try { feedCache = JSON.parse(localStorage.getItem(feedStore) || 'null'); } catch {}
 let feedHome = true, feedTimer, feedRun, feedPaint = '', failedProfile = '', retryFeedAt = 0;
@@ -207,7 +205,7 @@ async function refreshFeed(manual) {
     return;
   }
   const same = feedCache?.profile === profile.id;
-  const cached = same && Array.isArray(feedCache.rows) ? mixFeed([feedCache.rows], profile, 0) : [];
+  const cached = same && Array.isArray(feedCache.rows) ? feedCache.rows : [];
   if (cached.length && !manual) displayFeed(cached, feedCache.note, 'saved-'+profile.id+'-'+feedCache.at);
   if (!manual && same && cached.length && Date.now()-feedCache.at < feedLifetime) return;
   if (!manual && failedProfile===profile.id && Date.now()<retryFeedAt) return;
@@ -224,28 +222,50 @@ async function refreshFeed(manual) {
   button.disabled = true; byId('feedRows').setAttribute('aria-busy','true');
   if (!cached.length) displayFeed([], 'Dobieram utwory z Twoich playlist…', 'loading-'+profile.id);
   try {
-    let related = [];
-    if (remote.length) {
-      try { related = await read('/related?ids='+remote.map(s=>s.soundcloud.slice(3)).join(',')); } catch (e) { if(run.signal.aborted)throw e; }
+    const fetchCatalog = async url => {
+      try { return await read(url); }
+      catch (e) { if(run.signal.aborted)throw e; return []; }
+    };
+    const stale = remote.filter(s=>!s.styleChecked || Date.now()-s.styleChecked>30*86400000);
+    const [related,info] = await Promise.all([
+      remote.length ? fetchCatalog('/related?ids='+remote.map(s=>s.soundcloud.slice(3)).join(',')) : [],
+      stale.length ? fetchCatalog('/track-info?ids='+stale.map(s=>s.soundcloud.slice(3)).join(',')) : []
+    ]);
+    if (feedRun!==run || !feedVisible()) return;
+    enrichSeeds(stale,info);
+    const searches=new Map();
+    function search(query) {
+      const q=String(query||'').trim().slice(0,200);
+      if (!q) return Promise.resolve([]);
+      if (!searches.has(q)) searches.set(q,fetchCatalog('/catalog?q='+encodeURIComponent(q)));
+      return searches.get(q);
     }
-    const groups = [], searches = new Map();
-    for (const seed of seeds) {
-      if (run.signal.aborted) return;
-      let group = related.filter(s=>s.seed === seed.soundcloud && !!s.seed);
-      if (!mixFeed([group],profile,0).length) {
-        const query = (artistOf(seed)||titleOf(seed)).slice(0,200);
-        try {
-          if (!searches.has(query)) searches.set(query, read('/catalog?q='+encodeURIComponent(query)));
-          group = await searches.get(query);
-        }
-        catch(e) { if(run.signal.aborted)throw e; }
-      }
-      groups.push(group);
-    }
+    // For a local or legacy track, only borrow descriptors from an identifiable recording.
+    const resolvedSeeds=await Promise.all(seeds.map(async seed=>{
+      if (seed.soundcloud || styleQuery(seed) || !artistOf(seed)) return seed;
+      const matches=await search(artistOf(seed)+' '+titleOf(seed));
+      const exact=matchTrack({name:titleOf(seed),artist:artistOf(seed)},matches);
+      return exact ? {...seed,genre:exact.genre,tags:exact.tags,bpm:exact.bpm,waveform:exact.waveform} : seed;
+    }));
+    if (run.signal.aborted) return;
+    const styleSeed = resolvedSeeds.find(s=>styleQuery(s));
+    const groups=await Promise.all(resolvedSeeds.map(async seed=>{
+      const group=related.filter(s=>s.seed && s.seed===seed.soundcloud);
+      if (group.some(s=>!profile.tracks.has(s.soundcloud))) return group;
+      return search(styleQuery(seed)||artistOf(seed)||titleOf(seed));
+    }));
+    // One cross-artist style search supplements the provider's related lists.
+    if (styleSeed) groups.push(await search(styleQuery(styleSeed)));
+    if (feedRun!==run || !feedVisible()) return;
+    const shortlist=rankedFeed(groups,resolvedSeeds,profile,turn);
+    if (resolvedSeeds.some(s=>s.waveform))
+      await loadShapes([...resolvedSeeds,...shortlist.slice(0,8)],read,run.signal);
     if (feedRun!==run || !feedVisible() || libraryProfile().id!==profile.id) return;
-    const rows = mixFeed(groups,profile,turn);
+    const rows = rankedFeed(groups,resolvedSeeds,profile,turn);
     if (!rows.length) throw Error('empty');
-    const note = 'Podobne do '+seeds.filter((_,i)=>groups[i].length).map(s=>'„'+titleOf(s)+'”').join(' · ');
+    const styles=[...new Set(resolvedSeeds.map(s=>styleQuery(s)).filter(Boolean))];
+    const note = styles.length ? 'W klimacie: '+styles.slice(0,3).join(' · ')
+      : 'Podobne do '+seeds.map(s=>'„'+titleOf(s)+'”').join(' · ');
     feedCache = {profile:profile.id, turn, at:Date.now(), rows, note};
     try { localStorage.setItem(feedStore,JSON.stringify(feedCache)); } catch {}
     failedProfile = ''; displayFeed(rows, note, 'saved-'+profile.id+'-'+feedCache.at);

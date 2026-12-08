@@ -61,6 +61,7 @@ public class PlaybackRegressionTest {
     @Test public void fallsBackAndDecodesWhenNativeSourceFails() throws Exception {
         Uri uri=tone(6);
         MainActivity activity=openPlayer();
+        long before=ListeningStats.get(context).snapshot().getLong("totalMs");
         try(java.io.InputStream in=context.getContentResolver().openInputStream(uri);
             java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
             waitFor("typeof window.nativeUpdate==='function'");
@@ -74,6 +75,9 @@ public class PlaybackRegressionTest {
                 +"renderSongs([{name:'Fallback',artist:'Test',image:'mark.svg',soundcloud:'invalid-fixture'}]);"
                 +"document.querySelector('#results .songline button').click()");
             waitFor("webQueue && !nativeToken && !audio.paused && audio.currentTime>1.8");
+            assertTrue(ListeningStats.get(context).snapshot().getLong("totalMs")>=before+1200);
+            js("audio.pause();document.querySelector('[data-page=statsPage]').click()");
+            waitFor("!byId('statsPage').hidden && byId('statMinutes').textContent!=='0' && !!byId('statArtist').textContent");
         }finally{
             js("audio.pause()");
             test.runOnMainSync(activity::finish);
@@ -103,6 +107,7 @@ public class PlaybackRegressionTest {
             }
             assertNotNull("First fixture did not produce advancing native playback",playingService);
             final PlaybackService service=playingService;
+            long before=ListeningStats.get(context).snapshot().getLong("totalMs");
             test.runOnMainSync(()->activity.moveTaskToBack(true));
             long end=SystemClock.elapsedRealtime()+22000;
             JSONObject state=new JSONObject();
@@ -110,7 +115,10 @@ public class PlaybackRegressionTest {
                 CompletableFuture<JSONObject> result=new CompletableFuture<>();
                 test.runOnMainSync(()->result.complete(service.snapshot()));
                 state=result.get();
-                if(state.optInt("index")==1 && state.optBoolean("playing") && state.optLong("ms")>1800)return;
+                if(state.optInt("index")==1 && state.optBoolean("playing") && state.optLong("ms")>1800){
+                    assertTrue("Background playback must accrue on the service",ListeningStats.get(context).snapshot().getLong("totalMs")>=before+2000);
+                    return;
+                }
                 SystemClock.sleep(150);
             }
             fail("Second track did not continue in background: "+state);

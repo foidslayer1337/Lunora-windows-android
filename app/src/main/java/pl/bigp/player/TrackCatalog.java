@@ -15,7 +15,7 @@ final class TrackCatalog {
 
     private static synchronized File plugin(Context context) throws IOException {
         if (pluginDir != null) return pluginDir;
-        File root = new File(context.getCacheDir(), "catalog-plugin-v1");
+        File root = new File(context.getCacheDir(), "catalog-plugin-v2");
         File dir = new File(root, "lunora/yt_dlp_plugins/extractor");
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Catalog directory unavailable");
         File dest = new File(dir, "lunora_catalog.py");
@@ -50,6 +50,12 @@ final class TrackCatalog {
             JSONObject song = new JSONObject().put("soundcloud", "sc:" + raw.getString("id"))
                 .put("name", raw.optString("title")).put("artist", raw.optString("uploader", "SoundCloud"))
                 .put("image", MainActivity.artwork(raw));
+            if (!raw.isNull("lunora_genre")) song.put("genre", raw.getString("lunora_genre"));
+            if (raw.optJSONArray("lunora_tags") != null) song.put("tags", raw.getJSONArray("lunora_tags"));
+            double bpm = raw.optDouble("lunora_bpm", 0);
+            if (bpm >= 35 && bpm <= 300) song.put("bpm", bpm);
+            String wave = raw.optString("lunora_wave", "");
+            if (Waveform.accepts(wave)) song.put("waveform", wave);
             long ms = Math.round(raw.optDouble("duration", 0) * 1000);
             if (ms > 0) song.put("durationMs", ms);
             if (raw.optString("lunora_seed").matches("[0-9]{1,16}"))
@@ -61,7 +67,7 @@ final class TrackCatalog {
 
     static JSONArray search(Context context, String query) throws Exception {
         if (query == null || query.trim().isEmpty() || query.length() > 200) return new JSONArray();
-        return songs(entries(context, "scsearch12:" + query, false));
+        return songs(entries(context, "lunora:search:" + android.net.Uri.encode(query.trim()), true));
     }
 
     static JSONArray batch(Context context, String mode, String ids) throws Exception {

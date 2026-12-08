@@ -1,5 +1,6 @@
 name: Build Lunora APK
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths-ignore: ['desktop/**', '.github/workflows/windows.yml']
@@ -14,35 +15,66 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - run: node tools/test/feed.cjs
       - run: ./gradlew :app:assembleDebug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Lunora-debug
-          path: app/build/outputs/apk/debug/*.apk
-
-
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Exercise playback and background transition on Android 15
+      - name: Verify playback, library and statistics on Android 15
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           arch: x86_64
           disable-animations: true
           script: ./gradlew :app:connectedDebugAndroidTest || { find app/build/outputs/androidTest-results -name 'TEST-*.xml' -exec cat {} +; exit 1; }
-      - name: Build playlist-preserving USB update
+      - name: Prepare migration installer
         run: |
           ./gradlew :app:assembleDebug -PlunoraMobileInstall
-          mkdir -p usb
+          mkdir -p usb out
           cp app/build/outputs/apk/debug/app-debug.apk usb/Lunora-Mobile.apk
-          cp tools/android-update/{Install.ps1,copy-library.sh} usb/
-          sed 's/$/\r/' tools/android-update/Instaluj-Lunore.cmd > usb/Instaluj-Lunore.cmd
+          cp tools/android-update/{Install.ps1,GitHubUpdates.ps1,copy-library.sh} usb/
+          for cmd in tools/android-update/*.cmd; do sed 's/$/\r/' "$cmd" > "usb/$(basename "$cmd")"; done
           signer=$(find "$ANDROID_HOME/build-tools" -path '*/lib/apksigner.jar' | sort -V | tail -1)
           cp "$signer" usb/apksigner.jar
+      - name: Sign direct updates when the owner's key is configured
+        if: github.ref == 'refs/heads/main'
+        env:
+          LUNORA_ANDROID_SIGNING: ${{ secrets.LUNORA_ANDROID_SIGNING }}
+        run: |
+          if [ -n "$LUNORA_ANDROID_SIGNING" ]; then
+            python3 tools/android-update/sign-ci.py usb/apksigner.jar usb/Lunora-Mobile.apk out/Lunora.apk
+            mv out/Lunora.apk usb/Lunora.apk
+            rm usb/Lunora-Mobile.apk
+            cp usb/Lunora.apk out/
+          fi
+      - name: Bundle Android update
+        run: (cd usb && zip -q -0 ../out/Lunora-Android-USB.zip *)
       - uses: actions/upload-artifact@v4
         with:
-          name: Lunora-Android-USB
-          path: usb/
+          name: Lunora-Android
+          path: out/
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lunora-Android
+          path: out/
+      - name: Publish the verified Android download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
+          tag="android-v$version"
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Lunora $version · Android" --notes "Dla Ciebie dobiera nagrania według stylu i brzmienia. Zakładka Statystyki pokazuje czas słuchania i ulubiony utwór. Pakiet USB służy do jednorazowego przeniesienia playlist ze starszego APK. Samodzielny plik Lunora.apk pojawia się po skonfigurowaniu stałego podpisu." --draft
+          fi
+          gh release upload "$tag" out/* --clobber
+          gh release edit "$tag" --draft=false

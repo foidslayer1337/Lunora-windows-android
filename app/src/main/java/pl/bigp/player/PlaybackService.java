@@ -46,6 +46,7 @@ public class PlaybackService extends Service {
     private int index=-1;
     private boolean wanted,started,focused;
     private Slot current,next;
+    private ListeningStats stats;
     private Bitmap art;
     private Equalizer equalizer;
     private static final int NOTICE=23;
@@ -70,6 +71,7 @@ public class PlaybackService extends Service {
     @Override public int onStartCommand(Intent intent,int flags,int startId){return START_NOT_STICKY;}
     @Override public void onCreate(){
         super.onCreate();
+        stats=ListeningStats.get(this);
         manager=(AudioManager)getSystemService(AUDIO_SERVICE);
         if(Build.VERSION.SDK_INT>=26){
             getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("playback","Odtwarzanie",NotificationManager.IMPORTANCE_LOW));
@@ -115,6 +117,7 @@ public class PlaybackService extends Service {
     }
     private void select(int pos){
         if(pos<0 || pos>=tracks.length())return;
+        stats.stopped(this);
         main.removeCallbacks(warmNext);
         releaseEq();
         if(current!=null)current.close();
@@ -145,7 +148,10 @@ public class PlaybackService extends Service {
                 }
             }
             @Override public void onIsPlayingChanged(boolean playing){
-                if(!slot.closed && slot==current){scheduleWarmup();publish();}
+                if(!slot.closed && slot==current){
+                    if(playing)stats.playing(PlaybackService.this,track(index));else stats.stopped(PlaybackService.this);
+                    scheduleWarmup();publish();
+                }
             }
             @Override public void onPlayerError(PlaybackException ex){
                 android.util.Log.w("LunoraPlayback","Player error: "+ex.getErrorCodeName());
@@ -199,7 +205,7 @@ public class PlaybackService extends Service {
     }
     private void failed(Slot slot){
         if(slot.closed)return;
-        if(slot==current){wanted=false;error="Nie udało się odtworzyć nagrania.";slot.ready=false;publish();}
+        if(slot==current){stats.stopped(this);wanted=false;error="Nie udało się odtworzyć nagrania.";slot.ready=false;publish();}
         else if(slot==next)dropNext();
     }
     private void prepareNext(){
@@ -290,6 +296,7 @@ public class PlaybackService extends Service {
         startForeground(NOTICE,b.build());changed();
     }
     private void clear(){
+        stats.stopped(this);
         if(current!=null){releaseEq();current.close();current=null;}dropNext();index=-1;token="";tracks=new JSONArray();wanted=false;
         if(focused){if(Build.VERSION.SDK_INT>=26)manager.abandonAudioFocusRequest(focus);else manager.abandonAudioFocus(focusListener);focused=false;}
         session.setActive(false);stopForeground(true);if(started){started=false;stopSelf();}changed();

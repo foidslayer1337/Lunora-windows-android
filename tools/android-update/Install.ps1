@@ -12,7 +12,6 @@ function Run([string]$tool, [string[]]$arguments) {
 try {
     $adb = Locate 'adb.exe' @("$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe","$env:ANDROID_HOME\platform-tools\adb.exe")
     $java = Locate 'java.exe' @("$env:JAVA_HOME\bin\java.exe","$env:ProgramFiles\Android\Android Studio\jbr\bin\java.exe")
-    $keytool = Locate 'keytool.exe' @((Join-Path (Split-Path $java) 'keytool.exe'),"$env:JAVA_HOME\bin\keytool.exe","$env:ProgramFiles\Android\Android Studio\jbr\bin\keytool.exe")
     Run $adb @('get-state')
     $mobile = 'pl.bigp.player.mobile'
     $existing = @()
@@ -30,29 +29,36 @@ try {
             switch (Read-Host 'Wybor') { '1' {} '2' { $source = $existing[1] } default { exit 1 } }
         }
     }
-    # Keep one private signing identity on this PC so later USB updates work in place.
-    $keyDir = Join-Path $env:LOCALAPPDATA 'Lunora\AndroidSigning'
-    [void][IO.Directory]::CreateDirectory($keyDir)
-    $key = Join-Path $keyDir 'mobile.p12'
-    $credentials = Join-Path $keyDir 'mobile.credential'
-    if (!(Test-Path -LiteralPath $credentials)) {
-        if (Test-Path -LiteralPath $key) { throw 'Brak pliku z haslem do istniejacego klucza Lunory.' }
-        $bytes = New-Object byte[] 32
-        $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
-        try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
-        $secure = ConvertTo-SecureString ([Convert]::ToBase64String($bytes)) -AsPlainText -Force
-        [pscredential]::new('Lunora',$secure) | Export-Clixml -LiteralPath $credentials
+    $official = Join-Path $PSScriptRoot 'Lunora.apk'
+    if (Test-Path -LiteralPath $official -PathType Leaf) {
+        $installApk = $official
+    } else {
+        $keytool = Locate 'keytool.exe' @((Join-Path (Split-Path $java) 'keytool.exe'),"$env:JAVA_HOME\bin\keytool.exe","$env:ProgramFiles\Android\Android Studio\jbr\bin\keytool.exe")
+        # Keep one private signing identity on this PC so later USB updates work in place.
+        $keyDir = Join-Path $env:LOCALAPPDATA 'Lunora\AndroidSigning'
+        [void][IO.Directory]::CreateDirectory($keyDir)
+        $key = Join-Path $keyDir 'mobile.p12'
+        $credentials = Join-Path $keyDir 'mobile.credential'
+        if (!(Test-Path -LiteralPath $credentials)) {
+            if (Test-Path -LiteralPath $key) { throw 'Brak pliku z haslem do istniejacego klucza Lunory.' }
+            $bytes = New-Object byte[] 32
+            $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+            try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+            $secure = ConvertTo-SecureString ([Convert]::ToBase64String($bytes)) -AsPlainText -Force
+            [pscredential]::new('Lunora',$secure) | Export-Clixml -LiteralPath $credentials
+        }
+        $env:LUNORA_ANDROID_SIGN_PASS = (Import-Clixml -LiteralPath $credentials).GetNetworkCredential().Password
+        if (!(Test-Path -LiteralPath $key)) {
+            Run $keytool @('-genkeypair','-keystore',$key,'-storetype','PKCS12','-storepass:env','LUNORA_ANDROID_SIGN_PASS','-alias','mobile','-keyalg','RSA','-keysize','3072','-validity','10000','-dname','CN=Lunora Mobile')
+        }
+        $unsigned = Join-Path $PSScriptRoot 'Lunora-Mobile.apk'
+        $signer = Join-Path $PSScriptRoot 'apksigner.jar'
+        $tempApk = Join-Path ([IO.Path]::GetTempPath()) ('Lunora-'+[guid]::NewGuid()+'.apk')
+        Run $java @('-jar',$signer,'sign','--ks',$key,'--ks-key-alias','mobile','--ks-pass','env:LUNORA_ANDROID_SIGN_PASS','--v4-signing-enabled','false','--out',$tempApk,$unsigned)
+        Run $java @('-jar',$signer,'verify',$tempApk)
+        $installApk = $tempApk
     }
-    $env:LUNORA_ANDROID_SIGN_PASS = (Import-Clixml -LiteralPath $credentials).GetNetworkCredential().Password
-    if (!(Test-Path -LiteralPath $key)) {
-        Run $keytool @('-genkeypair','-keystore',$key,'-storetype','PKCS12','-storepass:env','LUNORA_ANDROID_SIGN_PASS','-alias','mobile','-keyalg','RSA','-keysize','3072','-validity','10000','-dname','CN=Lunora Mobile')
-    }
-    $unsigned = Join-Path $PSScriptRoot 'Lunora-Mobile.apk'
-    $signer = Join-Path $PSScriptRoot 'apksigner.jar'
-    $tempApk = Join-Path ([IO.Path]::GetTempPath()) ('Lunora-'+[guid]::NewGuid()+'.apk')
-    Run $java @('-jar',$signer,'sign','--ks',$key,'--ks-key-alias','mobile','--ks-pass','env:LUNORA_ANDROID_SIGN_PASS','--v4-signing-enabled','false','--out',$tempApk,$unsigned)
-    Run $java @('-jar',$signer,'verify',$tempApk)
-    Run $adb @('install','-r',$tempApk)
+    Run $adb @('install','-r',$installApk)
     if ($source) {
         $helper = '/data/local/tmp/lunora-' + [guid]::NewGuid().ToString('N') + '.sh'
         Run $adb @('push',(Join-Path $PSScriptRoot 'copy-library.sh'),$helper)
@@ -61,6 +67,7 @@ try {
     }
     Run $adb @('shell','am','start','-n',"$mobile/pl.bigp.player.MainActivity")
     Write-Host 'Gotowe. Otworz na telefonie Lunora Mobile.'
+    if (!(Test-Path -LiteralPath $official)) { Write-Host 'Aby kolejne APK pobierac z GitHuba bez kabla, uruchom raz Wlacz-aktualizacje-GitHub.cmd.' }
 } catch {
     Write-Host $_.Exception.Message
     exit 1

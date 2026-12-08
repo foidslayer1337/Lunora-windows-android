@@ -33,6 +33,8 @@ public class MainActivity extends Activity {
                     switch (uri.getPath() == null ? "" : uri.getPath()) {
                         case "/catalog": case "/related": case "/track-info": case "/legacy-duration":
                             return catalogResponse(uri);
+                        case "/waveform": return json(Waveform.read(uri.getQueryParameter("url")).toString());
+                        case "/listening-stats": return json(ListeningStats.get(MainActivity.this).snapshot().toString());
                         case "/local-info": return savedLocalInfo(uri.getQueryParameter("uri"));
                     }
                     if ("/art".equals(uri.getPath())) return soundcloudArt(uri.getQueryParameter("id"));
@@ -285,6 +287,12 @@ public class MainActivity extends Activity {
                     if(!main || isFinishing() || isDestroyed())return;
                     try{
                         org.json.JSONObject data=new org.json.JSONObject(message.getData());
+                        if("webListening".equals(data.optString("command"))) {
+                            ListeningStats stats=ListeningStats.get(this);
+                            if(data.optBoolean("playing"))stats.playing(this,data.optJSONObject("track"));
+                            else stats.stopped(this);
+                            return;
+                        }
                         if(data.has("command")){
                             if("queue".equals(data.optString("command"))){session.setActive(false);notifications.cancel(19);}
                             if(nativePlayer!=null && "restore".equals(data.optString("command"))) restoreNative();
@@ -387,6 +395,7 @@ public class MainActivity extends Activity {
         });
     }
     @Override protected void onDestroy(){
+        ListeningStats.get(this).stopped(this);
         if(nativePlayer!=null)nativePlayer.listener=null;
         unbindService(connection);
         artworkWorker.shutdownNow();
