@@ -1,0 +1,81 @@
+name: Verify 2.2 Android migration and public metadata
+on:
+  push:
+    branches: [verification/android-affinity-220]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  device:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47918496803
+          name: Lunora-debug
+          path: old
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47918496803
+          name: Lunora-Android-USB
+          path: usb
+      - name: Sign independent 2.1 and 2.2 builds with a fixture owner key
+        run: |
+          cp usb/Lunora-Mobile.apk mobile15.apk
+          ./gradlew :app:assembleDebug -PlunoraMobileInstall
+          cp app/build/outputs/apk/debug/app-debug.apk mobile16.apk
+          python3 .review/verify-sign.py usb/apksigner.jar
+          cp mobile16.apk usb/Lunora-Mobile.apk
+          cp tools/android-update/{Install.ps1,GitHubUpdates.ps1} usb/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-fixture
+          path: usb/
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb install -r old/app-debug.apk
+            node .review/check-data.mjs seed pl.bigp.player
+            sleep 7
+            adb install -r mobile15-owner.apk
+            adb shell -T sh -s -- pl.bigp.player < tools/android-update/copy-library.sh
+            node .review/check-data.mjs check pl.bigp.player.mobile
+            adb install -r mobile16-owner.apk
+            node .review/check-data.mjs check pl.bigp.player.mobile
+            node .review/check-data.mjs check pl.bigp.player
+            adb uninstall pl.bigp.player
+            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=pl.bigp.player.LiveCatalogTest || { find app/build/outputs/androidTest-results -name 'TEST-*.xml' -exec cat {} +; exit 1; }
+  windows:
+    needs: device
+    if: always() && !cancelled()
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer-fixture
+          path: usb
+      - run: ./.review/WindowsInstallerTest.ps1
+        shell: powershell
