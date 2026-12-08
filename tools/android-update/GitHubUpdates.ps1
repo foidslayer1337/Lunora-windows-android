@@ -1,7 +1,15 @@
 $ErrorActionPreference = 'Stop'
 $repository = 'foidslayer1337/bigp-player'
 try {
-    $gh = (Get-Command gh.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    $cli = Get-Command gh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (!$cli) {
+        Write-Host 'Ten krok wymaga oficjalnego GitHub CLI dla Windows.'
+        if ((Read-Host 'Zainstalowac GitHub CLI przez winget? Wpisz TAK') -ne 'TAK') { exit 0 }
+        & winget.exe install --id GitHub.cli --exact --source winget
+        if ($LASTEXITCODE -ne 0) { throw 'Zainstaluj GitHub CLI z https://cli.github.com/ i ponownie uruchom ten plik.' }
+        $gh = Join-Path $env:ProgramFiles 'GitHub CLI\gh.exe'
+        if (!(Test-Path -LiteralPath $gh)) { throw 'Otworz ponownie Wlacz-aktualizacje-GitHub.cmd, aby uzyc GitHub CLI.' }
+    } else { $gh=$cli.Source }
     $dir = Join-Path $env:LOCALAPPDATA 'Lunora\AndroidSigning'
     $key = Join-Path $dir 'mobile.p12'
     $credentials = Join-Path $dir 'mobile.credential'
@@ -9,7 +17,10 @@ try {
         throw 'Najpierw uruchom Instaluj-Lunore.cmd na tym komputerze.'
     }
     & $gh auth status --hostname github.com
-    if ($LASTEXITCODE -ne 0) { throw 'Zaloguj sie w GitHub CLI poleceniem gh auth login i sprobuj ponownie.' }
+    if ($LASTEXITCODE -ne 0) {
+        & $gh auth login --hostname github.com --web --git-protocol https
+        if ($LASTEXITCODE -ne 0) { throw 'Logowanie do GitHuba zostalo przerwane.' }
+    }
     $names = @(& $gh secret list --repo $repository --json name --jq '.[].name')
     if ($LASTEXITCODE -ne 0) { throw 'Konto musi miec dostep do sekretow Actions w prywatnym repozytorium.' }
     if ($names -notcontains 'LUNORA_ANDROID_SIGNING') {

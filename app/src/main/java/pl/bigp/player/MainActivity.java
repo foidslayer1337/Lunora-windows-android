@@ -164,8 +164,10 @@ public class MainActivity extends Activity {
                 case "/catalog": return json(TrackCatalog.search(this, uri.getQueryParameter("q")).toString());
                 case "/legacy-duration": return json(new org.json.JSONObject()
                     .put("durationMs", TrackCatalog.legacyDuration(this, uri.getQueryParameter("id"))).toString());
-                default: return json(TrackCatalog.batch(this, "/related".equals(uri.getPath()) ? "related" : "tracks",
-                    uri.getQueryParameter("ids")).toString());
+                default:
+                    String mode="tracks";
+                    if ("/related".equals(uri.getPath())) mode="1".equals(uri.getQueryParameter("profile")) ? "discovery" : "related";
+                    return json(TrackCatalog.batch(this,mode,uri.getQueryParameter("ids")).toString());
             }
         } catch (Exception error) { return json("{\"unavailable\":true}"); }
     }
@@ -223,6 +225,7 @@ public class MainActivity extends Activity {
                 tags.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION),"0")));
             info.put("name",tags.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE));
             info.put("artist",tags.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST));
+            info.put("genre",tags.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_GENRE));
             if (!includeArt) return json(info.toString());
             byte[] raw=tags.getEmbeddedPicture();
             if(raw==null)return json(info.toString());

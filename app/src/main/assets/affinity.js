@@ -3,8 +3,11 @@ const styleAliases = new Map([
   ['hip hop','hiphop'], ['hip hop rap','hiphop'], ['hiphop rap','hiphop'], ['rap hip hop','hiphop'],
   ['drum and bass','dnb'], ['drum n bass','dnb'], ['drum bass','dnb'], ['d n b','dnb'],
   ['r b','rnb'], ['rnb soul','rnb'], ['rhythm and blues','rnb'], ['lo fi','lofi'],
-  ['electro house','electro house'], ['rock alternatywny','alternative rock']
+  ['rock alternatywny','alternative rock']
 ]);
+const styleParents = {trap:'hiphop',drill:'hiphop','boom bap':'hiphop','gangsta rap':'hiphop',rap:'hiphop',
+      'deep house':'house','tech house':'house','progressive house':'house','liquid dnb':'dnb',
+      'alternative rock':'rock','indie rock':'rock','pop punk':'punk','black metal':'metal','death metal':'metal'};
 const genericStyles = new Set(['music','soundcloud','new','official','original','original mix','audio','track','single','remix','free download','all music genres','various']);
 function style(value) {
   const clean = normalized(String(value || ''));
@@ -17,10 +20,7 @@ function palette(song) {
     if (!name) return;
     weights.set(name, Math.max(weights.get(name) || 0, weight));
     // Preserve the full subgenre and give its parent a smaller vote.
-    const parents = {trap:'hiphop',drill:'hiphop','boom bap':'hiphop','gangsta rap':'hiphop',rap:'hiphop',
-      'deep house':'house','tech house':'house','progressive house':'house','liquid dnb':'dnb',
-      'alternative rock':'rock','indie rock':'rock','pop punk':'punk','black metal':'metal','death metal':'metal'};
-    const parent = parents[name];
+    const parent = Object.prototype.hasOwnProperty.call(styleParents,name) && styleParents[name];
     if (parent) weights.set(parent, Math.max(weights.get(parent) || 0, weight * .6));
   }
   add(song.genre, 1);
@@ -55,13 +55,15 @@ function rankedFeed(groups, seeds, profile, turn) {
   for (const saved of profile.tracks.values()) {
     for (const [tag, weight] of palette(saved)) profileTags.set(tag,(profileTags.get(tag)||0)+weight);
   }
-  const topWeight = Math.max(1,...profileTags.values());
+  let topWeight = 1;
+  for (const weight of profileTags.values()) topWeight = Math.max(topWeight,weight);
+  const knownIds = new Set([...profile.tracks.values()].map(s=>s.catalogId).filter(Boolean));
   const candidates = new Map();
   groups.forEach((group,i)=>group.forEach((song,position)=>{
-    if (!song?.soundcloud || !song.name || profile.tracks.has(song.soundcloud) || profile.recordings.has(recording(song))
+    if (!song?.soundcloud || !song.name || profile.tracks.has(song.soundcloud) || knownIds.has(song.soundcloud) || profile.recordings.has(recording(song))
         || profile.untitledArtists.has(normalized(titleOf(song)))) return;
     const tags=palette(song), matches=seedsWithTags.map(({song:seed,tags:seedTags},index)=>{
-      const related = index===i && song.seed && song.seed===seed.soundcloud;
+      const related = index===i && song.seed && song.seed===(seed.soundcloud || seed.catalogId);
       return matchStyles(seedTags,tags)*5.5 + tempoSimilarity(seed.bpm,song.bpm)*1.3
         + sonicSimilarity(seed.shape,song.shape)*1.7 + (related ? 1.65 : 0)
         + (artistOf(seed) && normalized(artistOf(seed))===normalized(artistOf(song)) ? .28 : 0);

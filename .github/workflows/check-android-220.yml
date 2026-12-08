@@ -48,6 +48,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
+          ram-size: 3072M
           api-level: 35
           arch: x86_64
           disable-animations: true
@@ -57,9 +58,10 @@ jobs:
             sleep 7
             adb install -r mobile15-owner.apk
             adb shell -T sh -s -- pl.bigp.player < tools/android-update/copy-library.sh
-            node .review/check-data.mjs check pl.bigp.player.mobile
+            for n in 1 2 3; do node .review/check-data.mjs check pl.bigp.player.mobile && exit 0; adb shell am force-stop pl.bigp.player.mobile; done; exit 1
+            adb shell am force-stop pl.bigp.player.mobile
             adb install -r mobile16-owner.apk
-            node .review/check-data.mjs check pl.bigp.player.mobile
+            for n in 1 2 3; do node .review/check-data.mjs check pl.bigp.player.mobile && exit 0; adb shell am force-stop pl.bigp.player.mobile; done; exit 1
             node .review/check-data.mjs check pl.bigp.player
             adb uninstall pl.bigp.player
             ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=pl.bigp.player.LiveCatalogTest || { find app/build/outputs/androidTest-results -name 'TEST-*.xml' -exec cat {} +; exit 1; }

@@ -126,6 +126,19 @@ function artistOf(song) {
   const artist = (song.artist || '').trim();
   return /^(soundcloud|z telefonu|youtube|unknown)$/i.test(artist) ? '' : artist;
 }
+function catalogMatch(seed, hits) {
+  let name=titleOf(seed), artist=artistOf(seed);
+  if (!artist) {
+    const parts=name.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+    if (parts) {artist=parts[1];name=parts[2];}
+  }
+  if (artist) return matchTrack({name,artist},hits);
+  const duration=durationMs(seed.durationMs);
+  if (!duration) return null;
+  const exact=hits.filter(s=>normalized(titleOf(s))===normalized(name) && durationMs(s.durationMs)
+    && Math.abs(s.durationMs-duration)<Math.min(3000,duration*.035));
+  return exact.length===1 ? exact[0] : null;
+}
 function recording(song) { return normalized(artistOf(song)) + '|' + normalized(titleOf(song)); }
 function libraryProfile() {
   const tracks = new Map(), recordings = new Set(), untitledArtists = new Set();
@@ -143,13 +156,14 @@ function libraryProfile() {
 function discoverSeeds(profile, turn) {
   const groups = new Map();
   for (const song of profile.tracks.values()) {
-    const key = normalized(artistOf(song)) || trackKey(song) || recording(song);
+    const knownStyle = style(styleQuery(song));
+    const key = knownStyle ? 'style:'+knownStyle : 'artist:'+(normalized(artistOf(song)) || trackKey(song) || recording(song));
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(song);
   }
   const ranked = [...groups.values()].sort((a,b) => b.length-a.length);
   if (!ranked.length) return [];
-  // Give frequently saved artists a place, then rotate the other seeds across the library.
+  // Represent frequently saved styles and rotate through other parts of the library.
   const topCount = ranked.filter(group=>group.length===ranked[0].length).length;
   const first = ranked.splice(turn % topCount, 1)[0], chosen = [first];
   for (let i=0; i<Math.min(2,ranked.length); i++) chosen.push(ranked[(turn+i)%ranked.length]);
@@ -164,7 +178,7 @@ function enrichSeeds(seeds, metadata) {
   for (const seed of seeds) {
     const result = byKey.get(trackKey(seed));
     if (!result) continue;
-    for (const field of ['genre','tags','bpm','waveform']) {
+    for (const field of ['genre','tags','bpm','waveform','catalogId']) {
       if (result[field] != null && JSON.stringify(result[field]) !== JSON.stringify(seed[field])) {
         seed[field] = result[field]; changed = true;
       }
@@ -227,12 +241,11 @@ async function refreshFeed(manual) {
       catch (e) { if(run.signal.aborted)throw e; return []; }
     };
     const stale = remote.filter(s=>!s.styleChecked || Date.now()-s.styleChecked>30*86400000);
-    const [related,info] = await Promise.all([
-      remote.length ? fetchCatalog('/related?ids='+remote.map(s=>s.soundcloud.slice(3)).join(',')) : [],
-      stale.length ? fetchCatalog('/track-info?ids='+stale.map(s=>s.soundcloud.slice(3)).join(',')) : []
-    ]);
+    const catalog=remote.length ? await fetchCatalog('/related?ids='+remote.map(s=>s.soundcloud.slice(3)).join(',')
+      +(stale.length?'&profile=1':'')) : [];
     if (feedRun!==run || !feedVisible()) return;
-    enrichSeeds(stale,info);
+    const related=catalog.filter(s=>s.seed);
+    enrichSeeds(stale,catalog.filter(s=>!s.seed));
     const searches=new Map();
     function search(query) {
       const q=String(query||'').trim().slice(0,200);
@@ -242,15 +255,21 @@ async function refreshFeed(manual) {
     }
     // For a local or legacy track, only borrow descriptors from an identifiable recording.
     const resolvedSeeds=await Promise.all(seeds.map(async seed=>{
-      if (seed.soundcloud || styleQuery(seed) || !artistOf(seed)) return seed;
-      const matches=await search(artistOf(seed)+' '+titleOf(seed));
-      const exact=matchTrack({name:titleOf(seed),artist:artistOf(seed)},matches);
-      return exact ? {...seed,genre:exact.genre,tags:exact.tags,bpm:exact.bpm,waveform:exact.waveform} : seed;
+      if (seed.soundcloud || seed.catalogId || styleQuery(seed)) return seed;
+      const matches=await search([artistOf(seed),titleOf(seed)].filter(Boolean).join(' '));
+      const exact=catalogMatch(seed,matches);
+      if (!exact) return seed;
+      profile.recordings.add(recording(exact));
+      enrichSeeds([seed],[{...seed,catalogId:exact.soundcloud,genre:exact.genre,tags:exact.tags,bpm:exact.bpm,waveform:exact.waveform}]);
+      return seed;
     }));
     if (run.signal.aborted) return;
+    const localIds=resolvedSeeds.map(s=>s.catalogId).filter(id=>/^sc:[0-9]{1,16}$/.test(id));
+    const localRelated=localIds.length ? await fetchCatalog('/related?ids='+localIds.map(id=>id.slice(3)).join(',')) : [];
+    const available=related.concat(localRelated);
     const styleSeed = resolvedSeeds.find(s=>styleQuery(s));
     const groups=await Promise.all(resolvedSeeds.map(async seed=>{
-      const group=related.filter(s=>s.seed && s.seed===seed.soundcloud);
+      const group=available.filter(s=>s.seed && s.seed===(seed.soundcloud||seed.catalogId));
       if (group.some(s=>!profile.tracks.has(s.soundcloud))) return group;
       return search(styleQuery(seed)||artistOf(seed)||titleOf(seed));
     }));

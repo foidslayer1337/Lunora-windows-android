@@ -11,7 +11,6 @@ function Run([string]$tool, [string[]]$arguments) {
 }
 try {
     $adb = Locate 'adb.exe' @("$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe","$env:ANDROID_HOME\platform-tools\adb.exe")
-    $java = Locate 'java.exe' @("$env:JAVA_HOME\bin\java.exe","$env:ProgramFiles\Android\Android Studio\jbr\bin\java.exe")
     Run $adb @('get-state')
     $mobile = 'pl.bigp.player.mobile'
     $existing = @()
@@ -33,6 +32,7 @@ try {
     if (Test-Path -LiteralPath $official -PathType Leaf) {
         $installApk = $official
     } else {
+        $java = Locate 'java.exe' @("$env:JAVA_HOME\bin\java.exe","$env:ProgramFiles\Android\Android Studio\jbr\bin\java.exe")
         $keytool = Locate 'keytool.exe' @((Join-Path (Split-Path $java) 'keytool.exe'),"$env:JAVA_HOME\bin\keytool.exe","$env:ProgramFiles\Android\Android Studio\jbr\bin\keytool.exe")
         # Keep one private signing identity on this PC so later USB updates work in place.
         $keyDir = Join-Path $env:LOCALAPPDATA 'Lunora\AndroidSigning'
