@@ -1,0 +1,14 @@
+Lunora na Androida • przeniesienie playlist z APK pobranego wcześniej z GitHuba
+
+1. Zostaw starą Lunorę na telefonie. Wypakuj cały ZIP na komputerze z Windows.
+2. Podłącz telefon kablem USB, włącz debugowanie USB i zaakceptuj połączenie na telefonie.
+   Instalator korzysta z Android SDK Platform-Tools (adb) i Javy z Android Studio.
+3. Uruchom Instaluj-Lunore.cmd. Po zakończeniu otwórz Bibliotekę w „Lunora Mobile”
+   i sprawdź playlisty. Oryginał zostaje w poprzedniej aplikacji.
+4. Jeśli pakiet zawiera Lunora-Mobile.apk, uruchom raz Wlacz-aktualizacje-GitHub.cmd
+   na tym samym komputerze. Skrypt pomoże zalogować się do GitHuba i poprosi o
+   zgodę na zapisanie klucza aktualizacji w sekrecie prywatnego repozytorium.
+
+Po skonfigurowaniu podpisu pobieraj plik Lunora.apk z wydań Androida na GitHubie
+i otwieraj bezpośrednio na telefonie. Android zachowa playlisty i statystyki.
+Jeśli w paczce jest już Lunora.apk, instalator użyje gotowego podpisu.

@@ -77,7 +77,7 @@ public class PlaybackRegressionTest {
             waitFor("webQueue && !nativeToken && !audio.paused && audio.currentTime>1.8");
             assertTrue(ListeningStats.get(context).snapshot().getLong("totalMs")>=before+1200);
             js("audio.pause();document.querySelector('[data-page=statsPage]').click()");
-            waitFor("!byId('statsPage').hidden && byId('statMinutes').textContent!=='0' && !!byId('statArtist').textContent");
+            waitFor("!byId('statsPage').hidden && byId('statMinutes').textContent!=='0' && byId('statTrack').textContent!=='Jeszcze tu cicho'");
         }finally{
             js("audio.pause()");
             test.runOnMainSync(activity::finish);

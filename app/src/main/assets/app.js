@@ -182,12 +182,12 @@ byId('file').onchange = e => {
   play([song],0);
   if(window.localArtKey)fetch('/local-art?key='+encodeURIComponent(window.localArtKey)).then(r=>r.json()).then(data=>{
     playbackDuration(song,data.durationMs);
-    for (const field of ['name','artist']) if (data[field]) song[field]=data[field];
+    for (const field of ['name','artist','genre']) if (data[field]) song[field]=data[field];
     if(data.image){song.image=data.image;rememberArt(song);}
     for(const list of playlists)for(const saved of list.tracks)if(saved.fileKey===song.fileKey){
-      saved.name=song.name;saved.artist=song.artist;
+      saved.name=song.name;saved.artist=song.artist;if(song.genre)saved.genre=song.genre;
     }
-    if(data.name||data.artist){persist();if(activeList)openList();}
+    if(data.name||data.artist||data.genre){persist();if(activeList)openList();}
     if(queue[index]===song)nativePaint(song);
   }).catch(()=>{});
   localUrl = src;

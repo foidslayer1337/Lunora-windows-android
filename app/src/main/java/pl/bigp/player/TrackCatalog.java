@@ -28,7 +28,7 @@ final class TrackCatalog {
         return pluginDir = root;
     }
 
-    private static JSONArray entries(Context context, String input, boolean usePlugin) throws Exception {
+    private static synchronized JSONArray entries(Context context, String input, boolean usePlugin) throws Exception {
         YoutubeDL engine = YoutubeDL.getInstance();
         engine.init(context.getApplicationContext());
         YoutubeDLRequest request = new YoutubeDLRequest(input);
@@ -71,7 +71,7 @@ final class TrackCatalog {
     }
 
     static JSONArray batch(Context context, String mode, String ids) throws Exception {
-        int limit = "related".equals(mode) ? 3 : 16;
+        int limit = "tracks".equals(mode) ? 16 : 3;
         if (ids == null || ids.length() > 272 || !ids.matches("[0-9]{1,16}(,[0-9]{1,16})*")
                 || ids.split(",").length > limit) return new JSONArray();
         return songs(entries(context, "lunora:" + mode + ":" + ids, true));

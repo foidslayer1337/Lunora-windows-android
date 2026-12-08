@@ -34,7 +34,7 @@ jobs:
           ./gradlew :app:assembleDebug -PlunoraMobileInstall
           mkdir -p usb out
           cp app/build/outputs/apk/debug/app-debug.apk usb/Lunora-Mobile.apk
-          cp tools/android-update/{Install.ps1,GitHubUpdates.ps1,copy-library.sh} usb/
+          cp tools/android-update/{Install.ps1,GitHubUpdates.ps1,copy-library.sh,Instrukcja.txt} usb/
           for cmd in tools/android-update/*.cmd; do sed 's/$/\r/' "$cmd" > "usb/$(basename "$cmd")"; done
           signer=$(find "$ANDROID_HOME/build-tools" -path '*/lib/apksigner.jar' | sort -V | tail -1)
           cp "$signer" usb/apksigner.jar
@@ -45,6 +45,8 @@ jobs:
         run: |
           if [ -n "$LUNORA_ANDROID_SIGNING" ]; then
             python3 tools/android-update/sign-ci.py usb/apksigner.jar usb/Lunora-Mobile.apk out/Lunora.apk
+            java -jar usb/apksigner.jar verify --print-certs out/Lunora.apk | awk '/certificate SHA-256 digest:/ && !printed {print $NF; printed=1}' > out/Lunora-podpis.sha256
+            grep -Eq '^[0-9a-f]{64}$' out/Lunora-podpis.sha256
             mv out/Lunora.apk usb/Lunora.apk
             rm usb/Lunora-Mobile.apk
             cp usb/Lunora.apk out/
@@ -73,6 +75,12 @@ jobs:
         run: |
           version=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
           tag="android-v$version"
+          previous=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name | startswith("android-v")) | select(any(.assets[]; .name == "Lunora-podpis.sha256")) | .tag_name')
+          previous=$(head -n 1 <<< "$previous")
+          if [ -n "$previous" ]; then
+            gh release download "$previous" --pattern Lunora-podpis.sha256 --dir "$RUNNER_TEMP/lunora-certificate"
+            cmp "$RUNNER_TEMP/lunora-certificate/Lunora-podpis.sha256" out/Lunora-podpis.sha256 || { echo "Brakuje dotychczasowego podpisu Androida. Publikacja zatrzymana."; exit 1; }
+          fi
           if ! gh release view "$tag" > /dev/null 2>&1; then
             gh release create "$tag" --target "$GITHUB_SHA" --title "Lunora $version · Android" --notes "Dla Ciebie dobiera nagrania według stylu i brzmienia. Zakładka Statystyki pokazuje czas słuchania i ulubiony utwór. Pakiet USB służy do jednorazowego przeniesienia playlist ze starszego APK. Samodzielny plik Lunora.apk pojawia się po skonfigurowaniu stałego podpisu." --draft
           fi

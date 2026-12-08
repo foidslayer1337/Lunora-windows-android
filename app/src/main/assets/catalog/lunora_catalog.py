@@ -6,7 +6,7 @@ from yt_dlp.extractor.soundcloud import SoundcloudBaseIE as _SoundcloudBaseIE
 class LunoraCatalogIE(_SoundcloudBaseIE):
     """Read public catalog metadata without resolving media URLs."""
 
-    _VALID_URL = r'lunora:(?P<mode>related|tracks|search):(?P<id>.+)$'
+    _VALID_URL = r'lunora:(?P<mode>related|discovery|tracks|search):(?P<id>.+)$'
 
     def _real_extract(self, url):
         mode, value = self._match_valid_url(url).group('mode', 'id')
@@ -16,7 +16,7 @@ class LunoraCatalogIE(_SoundcloudBaseIE):
             for track in rows:
                 if not isinstance(track, dict) or not track.get('id') or not track.get('title'):
                     continue
-                if mode != 'tracks' and (track.get('policy') == 'BLOCK' or track.get('streamable') is False):
+                if (seed or mode == 'search') and (track.get('policy') == 'BLOCK' or track.get('streamable') is False):
                     continue
                 track_id = str(track['id'])
                 publisher = track.get('publisher_metadata') or {}
@@ -32,10 +32,10 @@ class LunoraCatalogIE(_SoundcloudBaseIE):
             page = self._call_api(self._API_V2_BASE + 'search/tracks', 'search',
                                   query={'q': unquote(value), 'limit': 12}, headers=self._HEADERS)
             append_tracks(page.get('collection', [])[:12])
-        elif mode == 'tracks':
+        elif mode in ('tracks', 'discovery'):
             rows = self._call_api(self._API_V2_BASE + 'tracks', value, query={'ids': value}, headers=self._HEADERS)
             append_tracks(rows if isinstance(rows, list) else rows.get('collection', []))
-        else:
+        if mode in ('related', 'discovery'):
             for seed in value.split(',')[:3]:
                 page = self._call_api(self._API_V2_BASE + 'tracks/' + seed + '/related', seed,
                                       query={'limit': 16, 'linked_partitioning': 1}, headers=self._HEADERS,
