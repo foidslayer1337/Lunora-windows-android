@@ -27,7 +27,10 @@ jobs:
           sha=$(gh run view "$run_id" --json conclusion,headBranch,headSha,workflowName --jq 'select(.conclusion == "success" and .headBranch == "main" and .workflowName == "Build Lunora APK") | .headSha')
           test -n "$sha"
           echo "BUILD_SHA=$sha" >> "$GITHUB_ENV"
-          gh run download "$run_id" -n Lunora-Android -D "$RUNNER_TEMP/verified"
+          if ! gh run download "$run_id" -n Lunora-Android -D "$RUNNER_TEMP/verified"; then
+            mkdir -p "$RUNNER_TEMP/verified"
+            gh release download "android-build-$run_id" --pattern Lunora-Android-USB.zip --dir "$RUNNER_TEMP/verified" --clobber
+          fi
           unzip -q "$RUNNER_TEMP/verified/Lunora-Android-USB.zip" -d usb
       - name: Verify the owner signature, package and unchanged app contents
         run: |

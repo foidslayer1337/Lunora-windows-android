@@ -9,8 +9,14 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      artifact: ${{ steps.archive.outcome }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -54,9 +60,22 @@ jobs:
       - name: Bundle Android update
         run: (cd usb && zip -q -0 ../out/Lunora-Android-USB.zip *)
       - uses: actions/upload-artifact@v4
+        id: archive
+        continue-on-error: true
         with:
           name: Lunora-Android
           path: out/
+          retention-days: 7
+      - name: Preserve the tested download in a private release draft when Actions storage is unavailable
+        if: steps.archive.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="android-build-$GITHUB_RUN_ID"
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Android build $GITHUB_RUN_ID" --notes "Tested build for Android release signing."
+          fi
+          gh release upload "$tag" out/* --clobber
   release:
     if: github.ref == 'refs/heads/main'
     needs: apk
@@ -66,9 +85,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
+        if: needs.apk.outputs.artifact == 'success'
         with:
           name: Lunora-Android
           path: out/
+      - name: Read verified outputs from the release draft
+        if: needs.apk.outputs.artifact != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "android-build-$GITHUB_RUN_ID" --dir out
       - name: Publish the verified Android download
         env:
           GH_TOKEN: ${{ github.token }}
