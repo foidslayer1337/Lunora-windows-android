@@ -1,3 +1,4 @@
+param([string]$KeyDirectory)
 $ErrorActionPreference = 'Stop'
 $repository = 'foidslayer1337/bigp-player'
 try {
@@ -10,7 +11,7 @@ try {
         $gh = Join-Path $env:ProgramFiles 'GitHub CLI\gh.exe'
         if (!(Test-Path -LiteralPath $gh)) { throw 'Otworz ponownie Wlacz-aktualizacje-GitHub.cmd, aby uzyc GitHub CLI.' }
     } else { $gh=$cli.Source }
-    $dir = Join-Path $env:LOCALAPPDATA 'Lunora\AndroidSigning'
+    $dir = if ($KeyDirectory) { $KeyDirectory } else { Join-Path $env:LOCALAPPDATA 'Lunora\AndroidSigning' }
     $key = Join-Path $dir 'mobile.p12'
     $credentials = Join-Path $dir 'mobile.credential'
     if (!(Test-Path -LiteralPath $key) -or !(Test-Path -LiteralPath $credentials)) {

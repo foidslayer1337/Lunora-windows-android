@@ -1,0 +1,59 @@
+name: Publish owner-signed Lunora APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['distribution/android/**', '.github/workflows/android-offline.yml']
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Fetch the emulator-tested build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(jq -er '.run_id | numbers' distribution/android/current.json)
+          sha=$(gh run view "$run_id" --json conclusion,headBranch,headSha,workflowName --jq 'select(.conclusion == "success" and .headBranch == "main" and .workflowName == "Build Lunora APK") | .headSha')
+          test -n "$sha"
+          echo "BUILD_SHA=$sha" >> "$GITHUB_ENV"
+          gh run download "$run_id" -n Lunora-Android -D "$RUNNER_TEMP/verified"
+          unzip -q "$RUNNER_TEMP/verified/Lunora-Android-USB.zip" -d usb
+      - name: Verify the owner signature, package and unchanged app contents
+        run: |
+          version=$(jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' distribution/android/current.json)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          mkdir out
+          python3 tools/android-update/assemble-signed.py distribution/android/current.json usb/Lunora-Mobile.apk out/Lunora.apk
+          java -jar usb/apksigner.jar verify --print-certs out/Lunora.apk > "$RUNNER_TEMP/apk-certificates.txt"
+          awk '/certificate SHA-256 digest:/ && !printed {print $NF; printed=1}' "$RUNNER_TEMP/apk-certificates.txt" > out/Lunora-podpis.sha256
+          cmp tools/android-update/signing.sha256 out/Lunora-podpis.sha256
+          aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
+          "$aapt" dump badging out/Lunora.apk > "$RUNNER_TEMP/apk-badging.txt"
+          grep "^package: " "$RUNNER_TEMP/apk-badging.txt" | grep -F "name='pl.bigp.player.mobile'" | grep -F "versionName='$version'"
+          cp out/Lunora.apk usb/
+          rm usb/Lunora-Mobile.apk
+          cp tools/android-update/{Install.ps1,Instrukcja.txt} usb/
+          rm -f usb/Wlacz-aktualizacje-GitHub.cmd usb/GitHubUpdates.ps1
+          (cd usb && zip -q -0 ../out/Lunora-Android-USB.zip *)
+      - name: Publish direct APK and migration package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="android-v$VERSION"
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            gh release create "$tag" --target "$BUILD_SHA" --title "Lunora $VERSION · Android" --notes "Wydanie Android" --draft
+          fi
+          gh release upload "$tag" out/Lunora.apk out/Lunora-Android-USB.zip out/Lunora-podpis.sha256 --clobber
+          gh release edit "$tag" --draft=false --notes-file tools/android-update/release-note.md
+          gh release view "$tag" --json assets --jq '.assets[].url'

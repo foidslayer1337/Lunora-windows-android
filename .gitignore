@@ -9,4 +9,4 @@ outputs/
 *.apk
 *.aab
 .DS_Store
-
+/Podpis-Lunora/

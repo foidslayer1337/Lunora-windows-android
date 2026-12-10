@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths-ignore: ['desktop/**', '.github/workflows/windows.yml']
+    paths-ignore: ['desktop/**', '.github/workflows/windows.yml', '.github/workflows/android-offline.yml', 'distribution/android/**']
 permissions:
   contents: read
 jobs:
@@ -75,6 +75,13 @@ jobs:
         run: |
           version=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
           tag="android-v$version"
+          if [ -f tools/android-update/signing.sha256 ]; then
+            if [ ! -f out/Lunora.apk ]; then
+              echo "The tested build is ready for its owner signature."
+              exit 0
+            fi
+            cmp tools/android-update/signing.sha256 out/Lunora-podpis.sha256
+          fi
           previous=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name | startswith("android-v")) | select(any(.assets[]; .name == "Lunora-podpis.sha256")) | .tag_name')
           previous=$(head -n 1 <<< "$previous")
           if [ -n "$previous" ]; then
