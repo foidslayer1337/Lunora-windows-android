@@ -1,0 +1,7 @@
+Generated/
+Sources/Assets.xcassets/
+*.xcodeproj/
+Build/
+Payload/
+*.ipa
+*.sha256
