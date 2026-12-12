@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Lunora
+Comment=Music player for SoundCloud and local files
+Comment[pl]=Odtwarzacz muzyki z SoundCloud i plików lokalnych
+Icon=io.github.foidslayer1337.Lunora
+Exec=lunora %F
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+MimeType=audio/mpeg;audio/flac;audio/x-wav;audio/ogg;audio/mp4;audio/x-opus+ogg;

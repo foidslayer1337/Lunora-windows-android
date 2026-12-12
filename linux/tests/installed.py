@@ -1,0 +1,264 @@
+import sys
+import time
+import traceback
+import wave
+import math
+import struct
+from pathlib import Path
+sys.path.insert(0, "/app/lib/lunora")
+import main
+import catalog
+from library import Library, CACHE
+from gi.repository import GLib, Gst, Gtk, Gio
+
+errors = []
+def exception(*args):
+    traceback.print_exception(*args)
+    errors.append(args)
+sys.excepthook = exception
+
+
+def wait(check, timeout=8):
+    deadline = time.monotonic()+timeout
+    while True:
+        while GLib.MainContext.default().iteration(False):
+            pass
+        assert not errors, "GTK exception"
+        if check():
+            return
+        assert time.monotonic() < deadline, (w.status.get_text(), p.position, p.ready, p.buffering)
+        time.sleep(.02)
+
+
+def sleep(seconds):
+    until = time.monotonic()+seconds
+    wait(lambda: time.monotonic() >= until)
+
+
+def sound(name, length):
+    path = CACHE/name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "w") as wav:
+        wav.setparams((1,2,44100,0,"NONE",""))
+        wav.writeframes(b"".join(struct.pack("<h",int(9000*math.sin(i*440*math.tau/44100)))
+                                for i in range(int(length*44100))))
+    return str(path)
+
+
+
+def click(parent, title):
+    def locate(widget):
+        if isinstance(widget, Gtk.Button) and widget.get_tooltip_text()==title:
+            return widget
+        child = widget.get_first_child()
+        while child:
+            found = locate(child)
+            if found:
+                return found
+            child = child.get_next_sibling()
+    item = locate(parent)
+    assert item and item.get_sensitive(),title
+    item.emit("clicked")
+    sleep(.1)
+
+
+def dialog():
+    return next(d for d in Gtk.Window.list_toplevels() if d.get_transient_for()==w and d.get_visible())
+
+
+def enter(text):
+    d = dialog()
+    field = d.get_child().get_first_child().get_next_sibling()
+    field.set_text(text)
+    field.emit("activate")
+    sleep(.1)
+
+
+def dbus(action, args=None, iface="org.mpris.MediaPlayer2.Player"):
+    bus = w.remote.bus
+    result = []
+    def reply(conn, res):
+        result.append(conn.call_finish(res))
+    bus.call("org.mpris.MediaPlayer2.Lunora", "/org/mpris/MediaPlayer2", iface, action, args,
+             None, Gio.DBusCallFlags.NONE, 3000, None, reply)
+    wait(lambda: result)
+    return result[0].unpack()
+
+app = main.App()
+assert app.register(None)
+app.activate()
+w = app.window
+p = w.player
+lib = w.lib
+sleep(.5)
+print("PASS startup", w.get_width(),w.get_height(),next(l for l in Path("/proc/self/status").read_text().splitlines() if l.startswith("VmRSS:")))
+assert w.remote
+for key, nav in w.nav.items():
+    nav.emit("clicked")
+    assert w.page == key
+    sleep(.1)
+print("PASS navigation")
+a,b = sound("alpha.wav",6),sound("beta.wav",4)
+w.open_files([a,b])
+wait(lambda: p.position > .5)
+assert 5.9 < p.duration < 6.1 and len(w.results)==2
+print("PASS local audio",p.position,p.duration)
+w.toggle.emit("clicked")
+paused = p.position
+sleep(.5)
+assert not p.active and p.position == paused
+w.progress.emit("change-value",Gtk.ScrollType.JUMP,500.)
+assert abs(p.position-3)<.1
+w.toggle.emit("clicked")
+wait(lambda: p.position > 3.2)
+assert lib.ranking()[0]["seconds"] < 2
+w.next.emit("clicked")
+wait(lambda: p.index==1 and p.position>.15)
+w.prev.emit("clicked")
+wait(lambda: p.index==0 and p.position>.15)
+assert p.seek(5.6)
+wait(lambda: p.index==1 and p.position>.15)
+w.volume.set_value(42)
+w.mute.emit("clicked")
+assert p.pipe.get_property("volume")==0
+w.mute.emit("clicked")
+assert abs(p.pipe.get_property("volume")-.42)<.001
+print("PASS pause resume seek volume mute next previous auto-advance")
+
+props = dbus("GetAll",GLib.Variant("(s)",("org.mpris.MediaPlayer2.Player",)), "org.freedesktop.DBus.Properties")[0]
+assert props["PlaybackStatus"]=="Playing" and props["Metadata"]["xesam:title"]=="beta"
+dbus("Pause")
+assert not p.active
+dbus("Seek", GLib.Variant("(x)",(1000000,)))
+assert p.position > 1
+dbus("Play")
+assert p.active
+dbus("Previous")
+wait(lambda: p.index==0 and p.position>.1)
+dbus("Next")
+wait(lambda: p.index==1 and p.position>.1)
+dbus("Stop")
+assert not p.active and not p.ready
+print("PASS MPRIS bus controls and metadata")
+w.show_page("eq")
+w.presets.set_selected(2)
+assert w.enabled.get_active()
+w.bands[3].set_value(-4)
+assert p.eq.get_child_by_index(3).get_property("gain")==-4
+w.enabled.set_active(False)
+assert p.eq.get_child_by_index(3).get_property("gain")==0
+
+click(w.body,"Zapisz preset")
+enter("Trening")
+assert lib.state["presets"]["Trening"][3]==-4
+click(w.body,"Wyzeruj")
+assert not any(lib.state["eq"])
+w.presets.set_selected(len(main.PRESETS)+1)
+assert p.eq.get_child_by_index(3).get_property("gain")==-4
+print("PASS EQ presets")
+w.show_page("lists")
+click(w.tools,"Nowa playlista")
+enter("A")
+click(w.tools,"Zmień nazwę")
+enter("B")
+assert w.selected["name"]=="B"
+w.add_menu(w.results[0])
+sleep(.1)
+click(dialog(),"B")
+assert len(w.rows)==1
+click(w.tools,"Usuń playlistę")
+click(dialog(),"Usuń playlistę")
+assert not lib.lists
+print("PASS playlist dialogs")
+
+pl = lib.create("Test")
+lib.add(pl,w.results)
+w.show_page("lists",pl)
+w.shuffle.set_active(True)
+assert pl["shuffle"]
+click(w.body,"Odtwórz")
+wait(lambda:p.position>.15)
+assert any(row.has_css_class("current") for row,_ in w.rows)
+assert len(p.queue)==2 and p.queue is not pl["songs"]
+p.stop()
+w.move(pl,0,1)
+assert pl["songs"][0]["title"]=="beta"
+w.move(pl,1,0)
+w.add_now(pl)
+w.show_page("stats")
+assert "min" in w.minutes.get_text()
+p.stop()
+lib.commit()
+assert Library().lists == lib.lists and Library().stats
+print("PASS playlists and stats")
+for ext in ["mp3","flac","ogg","m4a"]:
+    track = main.local_song(Path(__file__).parent/("check."+ext))
+    assert track["title"]=="Lunora-"+ext, track
+    p.start([track])
+    wait(lambda:p.position>.3)
+    p.stop()
+    print("PASS local tags and playback",ext)
+w.show_page("search")
+w.query.set_text("SoundHelix")
+w.query.emit("activate")
+wait(lambda: len(w.results)>2,55)
+songs = w.results
+print("PASS live search",len(songs))
+for song in songs[:3]:
+    p.start([song])
+    wait(lambda: p.position>2 or not p.active,55)
+    if p.position>2:
+        break
+assert p.position>2, w.status.get_text()
+print("PASS live audio",p.position,next(l for l in Path("/proc/self/status").read_text().splitlines() if l.startswith("VmRSS:")))
+images = [s["image"] for s in songs if s["image"]]
+if not images:
+    images = [s["image"] for s in catalog.search("Monstercat") if s["image"]]
+print("Art candidates",len(images))
+for url in images:
+    try:
+        image = catalog.cover(url)
+        if image and image.stat().st_size > 100:
+            assert main.GdkPixbuf.Pixbuf.new_from_file(str(image)).get_width()>0
+            break
+    except OSError:
+        continue
+else:
+    raise AssertionError("No decodable cover")
+print("PASS artwork")
+p.stop()
+lib.add(pl,songs[:1])
+w.show_page("home", refresh=True)
+wait(lambda: len(w.rows)>0,70)
+assert not any(s["id"]==songs[0]["id"] for _,s in w.rows)
+print("PASS live recommendations",len(w.rows))
+name,rows = catalog.playlist("37i9dQZF1DXcBWIGoYBM5M")
+assert rows
+print("PASS live Spotify",len(rows))
+
+assert catalog.search("spotify:track:"+rows[0]["key"])
+print("PASS live Spotify track search")
+old_playlist, old_search = catalog.playlist, catalog.search
+row = dict(artist="Test",title="Alpha",key="a"*22)
+missing = dict(artist="Test",title="Beta",key="b"*22)
+catalog.playlist = lambda _: ("Import",[row,missing])
+catalog.search = lambda text: [dict(songs[0], artist="Test",title="Alpha")]
+url = "https://open.spotify.com/playlist/"+"0"*22
+w.import_link(url)
+wait(lambda:w.selected and w.selected["name"]=="Import" and not w.importing)
+imported=w.selected
+assert len(imported["songs"])==1 and imported["missing"]==[missing]
+w.import_link(url)
+w.cancel_import()
+sleep(.2)
+assert imported["missing"]==[missing]
+catalog.search = lambda text: [dict(songs[1],artist="Test",title="Beta")]
+w.import_link(url)
+wait(lambda:not w.importing)
+assert len(imported["songs"])==2 and not imported["missing"]
+assert not catalog.match(row,[dict(songs[0],artist="Test",title="Alpha (cover)")])
+catalog.playlist, catalog.search = old_playlist, old_search
+print("PASS match filtering, partial import, cancellation and retry")
+w.close()
+assert not errors
+print("PASS complete")

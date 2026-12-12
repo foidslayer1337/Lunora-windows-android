@@ -1,0 +1,657 @@
+import sys
+import time
+from pathlib import Path
+import gi
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gtk, Gdk, GLib, Gio, Pango, GdkPixbuf
+
+import catalog
+from library import Library, BANDS, PRESETS, clock
+from player import Player, background, local_song
+from mpris import Mpris
+
+APP = "io.github.foidslayer1337.Lunora"
+ROOT = Path(__file__).parent
+VERT = Gtk.Orientation.VERTICAL
+
+
+def box(*children, vertical=False, gap=10, style=None):
+    item = Gtk.Box(orientation=VERT if vertical else Gtk.Orientation.HORIZONTAL, spacing=gap)
+    if style:
+        item.add_css_class(style)
+    for child in children:
+        item.append(child)
+    return item
+
+
+def label(text="", style=None, expand=False):
+    item = Gtk.Label(label=text, xalign=0, hexpand=expand, ellipsize=Pango.EllipsizeMode.END)
+    if style:
+        item.add_css_class(style)
+    return item
+
+
+def button(text, fn, icon=None, style=None):
+    item = Gtk.Button(valign=Gtk.Align.CENTER, tooltip_text=text)
+    if icon:
+        item.set_icon_name(icon+"-symbolic")
+    else:
+        item.set_label(text)
+    if style:
+        item.add_css_class(style)
+    item.connect("clicked", lambda b: fn())
+    return item
+
+
+def slider(value, low=0, high=100, vertical=False):
+    item = Gtk.Scale.new_with_range(VERT if vertical else Gtk.Orientation.HORIZONTAL, low, high, 1)
+    item.set_inverted(vertical)
+    item.set_value(value)
+    item.set_draw_value(False)
+    return item
+
+
+def clear(parent):
+    while parent.get_first_child():
+        parent.remove(parent.get_first_child())
+
+
+class Window(Gtk.ApplicationWindow):
+    def __init__(self, app, lib):
+        super().__init__(application=app, title="Lunora", default_width=1080, default_height=720)
+        self.lib = lib
+        self.player = Player(lib, self.changed, self.notice)
+        self.page = self.selected = self.importing = self.current_art = None
+        self.busy = False
+        self.request_id = 0
+        self.results = []
+        self.rows = []
+        self.artwork = {}
+        self.art_queue = []
+        self.loads = 0
+        self.nav = {}
+        logo = Gtk.Image.new_from_icon_name(APP)
+        logo.set_pixel_size(36)
+        side = box(box(logo, label("Lunora", "logo")), vertical=True, style="side", gap=8)
+        side.set_size_request(174, -1)
+        for key, name, icon in [("home","Dla Ciebie","go-home"), ("search","Szukaj","system-search"),
+                                ("lists","Playlisty","view-list"), ("eq","Korektor","audio-volume-high"),
+                                ("stats","Statystyki","starred")]:
+            control = button(name, lambda key=key: self.show_page(key), style="nav")
+            control.set_child(box(Gtk.Image.new_from_icon_name(icon+"-symbolic"), label(name, expand=True)))
+            self.nav[key] = control
+            side.append(control)
+        spacer = box()
+        spacer.set_vexpand(True)
+        side.append(spacer)
+        side.append(button("Otwórz pliki", self.files))
+        self.heading = label("", "title", True)
+        self.tools = box()
+        self.body = box(vertical=True, gap=5)
+        self.scroll = Gtk.ScrolledWindow(vexpand=True, hexpand=True, child=self.body)
+        self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.status = label("", "muted", True)
+        self.cancel = button("Zatrzymaj import", self.cancel_import)
+        self.cancel.set_visible(False)
+        content = box(box(self.heading, self.tools), self.scroll, box(self.status, self.cancel),
+                      vertical=True, style="content", gap=16)
+        self.set_child(box(box(side, content, gap=0), self.transport(), vertical=True, gap=0))
+        self.connect("close-request", self.close_player)
+        try:
+            self.remote = Mpris(self, self.player)
+        except GLib.Error:
+            self.remote = None
+        self.changed()
+        self.show_page("home")
+        self.timer = GLib.timeout_add(350, self.tick)
+        self.last_stats = 0
+
+    def close_player(self, *_):
+        self.importing = None
+        self.request_id += 1
+        self.player.stop()
+        self.lib.commit()
+        GLib.source_remove(self.timer)
+        if self.remote:
+            Gio.bus_unown_name(self.remote.owner)
+            for reg in self.remote.registrations:
+                self.remote.bus.unregister_object(reg)
+        return False
+
+    def transport(self):
+        p = self.player
+        self.art = box()
+        self.title = label("Wybierz utwór", "bold")
+        self.artist = label("", "muted")
+        desc = box(self.title, self.artist, vertical=True, gap=3)
+        desc.set_size_request(148, -1)
+        desc.set_valign(Gtk.Align.CENTER)
+        self.toggle = button("Odtwórz lub wstrzymaj", p.toggle, "media-playback-start", "play")
+        self.prev = button("Poprzedni", lambda: p.skip(-1), "media-skip-backward")
+        self.next = button("Następny", lambda: p.skip(1), "media-skip-forward")
+        controls = box(self.prev, self.toggle, self.next)
+        controls.set_halign(Gtk.Align.CENTER)
+        self.pos, self.end = label("0:00", "time"), label("0:00", "time")
+        self.progress = slider(0, 0, 1000)
+        self.progress.set_hexpand(True)
+        self.progress.connect("change-value", self.seek)
+        self.volume = slider(self.lib.state["volume"]*100)
+        self.volume.set_size_request(108, -1)
+        self.volume.connect("value-changed", self.volume_changed)
+        self.unmuted = .75
+        self.mute = button("Wycisz", self.mute_clicked, "audio-volume-high")
+        return box(self.art, desc, button("Dodaj do playlisty", lambda: self.add_menu(p.song), "list-add"),
+                   box(controls, box(self.pos, self.progress, self.end), vertical=True, gap=2),
+                   self.mute, self.volume, style="transport", gap=12)
+
+    def mute_clicked(self):
+        current = self.lib.state["volume"]
+        if current:
+            self.unmuted = current
+        self.volume.set_value(0 if current else self.unmuted*100)
+
+    def volume_changed(self, scale):
+        self.player.volume(scale.get_value()/100)
+        self.changed()
+
+    def seek(self, scale, scroll, value):
+        self.player.seek(self.player.duration*value/1000)
+        return True
+
+    def changed(self):
+        p = self.player
+        for control in (self.prev, self.toggle, self.next):
+            control.set_sensitive(bool(p.song))
+        self.progress.set_sensitive(bool(p.ready and p.duration))
+        self.toggle.set_icon_name("media-playback-"+("pause" if p.active else "start")+"-symbolic")
+        self.mute.set_icon_name("audio-volume-"+("high" if self.lib.state["volume"] else "muted")+"-symbolic")
+        if not self.art.get_first_child() or p.song is not self.current_art:
+            self.current_art = p.song
+            clear(self.art)
+            self.art.append(self.picture(p.song, 58))
+            self.title.set_text(p.song["title"] if p.song else "Wybierz utwór")
+            self.artist.set_text(p.song["artist"] if p.song else "")
+        for row, song in self.rows:
+            if p.song and p.song["id"] == song["id"]:
+                row.add_css_class("current")
+            else:
+                row.remove_css_class("current")
+        self.end.set_text(clock(p.duration))
+        if self.remote:
+            self.remote.notify()
+
+    def tick(self):
+        p = self.player
+        p.tick()
+        self.pos.set_text(clock(p.position))
+        self.progress.set_value(1000*p.position/p.duration if p.duration else 0)
+        if self.page == "stats" and time.monotonic()-self.last_stats >= 1:
+            self.last_stats = time.monotonic()
+            self.update_stats()
+        return True
+
+    def notice(self, message):
+        self.status.set_text(message)
+        self.status.set_tooltip_text(message)
+
+    def error(self, exc):
+        self.notice(str(exc) if isinstance(exc, (ValueError, OSError)) else "Nie udało się pobrać danych. Spróbuj ponownie.")
+
+    def picture(self, song, size):
+        image = Gtk.Image.new_from_icon_name(APP)
+        image.set_pixel_size(size)
+        url = song and song.get("image")
+        if url:
+            if url not in self.artwork:
+                self.art_queue.append(url)
+                self.artwork[url] = []
+            self.artwork[url].append((image, size))
+            self.load_art()
+        return image
+
+    def load_art(self):
+        if self.loads >= 3 or not self.art_queue:
+            return
+        url = self.art_queue.pop(0)
+        self.loads += 1
+
+        def finish(path):
+            views = self.artwork.pop(url)
+            self.loads -= 1
+            if path:
+                for image, size in views:
+                    try:
+                        pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), size, size, True)
+                        image.set_from_paintable(Gdk.Texture.new_for_pixbuf(pix))
+                    except GLib.Error:
+                        pass
+            self.load_art()
+        background(lambda: Path(url) if url.startswith("/") else catalog.cover(url), finish, lambda _: finish(None))
+
+    def show_page(self, page, playlist=None, refresh=False):
+        self.page, self.selected = page, playlist
+        self.request_id += 1
+        self.rows = []
+        clear(self.body)
+        clear(self.tools)
+        self.scroll.get_vadjustment().set_value(0)
+        for key, item in self.nav.items():
+            (item.add_css_class if key == page else item.remove_css_class)("active")
+        if not self.importing:
+            self.notice("")
+        if page == "home":
+            self.heading.set_text("Dla Ciebie")
+            self.tools.append(button("Odśwież", lambda: self.show_page("home", refresh=True), "view-refresh"))
+            songs = [s for pl in self.lib.lists for s in pl["songs"]]
+            if any(s["id"].isdigit() for s in songs):
+                self.body.append(label("Na podstawie Twoich playlist  ·  Gatunki, tempo i dynamika", "muted"))
+                feed = box(vertical=True, gap=5)
+                self.body.append(feed)
+                self.fetch(lambda: catalog.discover(songs, refresh), lambda items: self.tracks(items, parent=feed))
+            else:
+                self.body.append(box(label("Twój pierwszy miks", "headline"),
+                                     label("Dodaj utwory z SoundCloud do playlist, żeby odkryć podobną muzykę."),
+                                     button("Znajdź muzykę", lambda: self.show_page("search"), style="primary"),
+                                     style="hero", vertical=True, gap=18))
+            if self.lib.lists:
+                self.body.append(label("Twoje playlisty", "headline"))
+                for item in self.lib.lists[:4]:
+                    self.shelf_row(item)
+        elif page == "search":
+            self.heading.set_text("Szukaj")
+            self.query = Gtk.Entry(placeholder_text="Tytuł, wykonawca lub link Spotify", hexpand=True)
+            self.query.connect("activate", lambda _: self.search())
+            self.body.append(box(self.query, button("Szukaj", self.search, style="primary")))
+            self.result_box = box(vertical=True, gap=5)
+            self.body.append(self.result_box)
+            self.query.grab_focus()
+            self.tracks(self.results, parent=self.result_box, empty=False)
+        elif page == "lists":
+            self.library(playlist)
+        elif page == "eq":
+            self.equalizer()
+        elif page == "stats":
+            self.heading.set_text("Statystyki")
+            self.minutes = label("", "title")
+            self.favorite = label("", "headline")
+            self.body.append(box(label("CZAS SŁUCHANIA", "muted"), self.minutes,
+                                 label("ULUBIONY UTWÓR", "muted"), self.favorite, vertical=True, style="hero"))
+            self.top = box(vertical=True, gap=6)
+            self.body.append(self.top)
+            self.last_ranking = None
+            self.update_stats()
+
+    def update_stats(self):
+        ranking = self.lib.ranking()
+        total = int(sum(e["seconds"] for e in ranking))
+        self.minutes.set_text(f"{total//60} min {total%60:02} s")
+        self.favorite.set_text("   ·   ".join([ranking[0]["song"]["title"], ranking[0]["song"]["artist"]])
+                               if ranking else "Zacznij słuchać")
+        leaders = [(e["song"]["id"], int(e["seconds"])) for e in ranking[:5]]
+        if self.last_ranking != leaders:
+            self.last_ranking = leaders
+            clear(self.top)
+            for i, e in enumerate(ranking[:5]):
+                s = e["song"]
+                self.top.append(box(label(str(i+1), "accent"), label(s["title"]+"  ·  "+s["artist"], "bold", True),
+                                    label(clock(e["seconds"]), "time"),
+                                    button("Odtwórz", lambda s=s: self.player.start([s]), "media-playback-start"),
+                                    style="row"))
+
+    def fetch(self, work, done):
+        self.request_id += 1
+        serial = self.request_id
+        self.notice("Szukam…")
+
+        def complete(result):
+            if serial == self.request_id:
+                self.notice("")
+                if isinstance(result, Exception):
+                    self.error(result)
+                else:
+                    done(result)
+        background(work, complete, complete)
+
+    def search(self):
+        text = self.query.get_text().strip()
+        if not text:
+            return
+        if catalog.spotify(text,"playlist"):
+            self.import_link(text)
+            return
+
+        def display(songs):
+            clear(self.result_box)
+            self.rows = []
+            self.results = songs
+            self.tracks(songs, parent=self.result_box)
+        self.fetch(lambda: catalog.search(text), display)
+
+    def tracks(self, songs, playlist=None, parent=None, empty=True):
+        parent = parent or self.body
+        if not songs and empty:
+            parent.append(label("Brak utworów", "muted"))
+        for i, s in enumerate(songs):
+            play = button("Odtwórz", lambda i=i: self.player.start(songs, i, bool(playlist and playlist["shuffle"])),
+                          style="song")
+            info = box(label(s["title"], "bold", True), label(s["artist"], "muted", True), vertical=True, gap=3)
+            play.set_child(box(self.picture(s, 42), info, label(clock(s["duration"]) if s["duration"] else "–:––", "time")))
+            play.set_hexpand(True)
+            play.set_tooltip_text(s["title"]+" · "+s["artist"])
+            row = box(play, button("Dodaj do playlisty", lambda s=s: self.add_menu(s), "list-add"), style="row", gap=4)
+            if playlist:
+                for step, icon, title in [(-1,"go-up","W górę"),(1,"go-down","W dół"),(0,"list-remove","Usuń z playlisty")]:
+                    move = button(title, lambda i=i, step=step: self.move(playlist, i, step), icon)
+                    move.set_sensitive(0 <= i+step < len(songs))
+                    row.append(move)
+            parent.append(row)
+            self.rows.append((row, s))
+        self.changed()
+
+    def move(self, pl, i, step):
+        songs = pl["songs"]
+        song = songs.pop(i)
+        if step:
+            songs.insert(i+step, song)
+        self.lib.commit()
+        self.show_page("lists", pl)
+
+    def dialog(self, title):
+        dialog = Gtk.Window(transient_for=self, modal=True, title=title, default_width=390, destroy_with_parent=True)
+        layout = box(label(title, "headline"), vertical=True, style="content")
+        dialog.set_child(layout)
+        return dialog, layout
+
+    def prompt(self, title, action, initial=""):
+        dialog, layout = self.dialog(title)
+        entry = Gtk.Entry(text=initial, max_length=300)
+        layout.append(entry)
+
+        def finish():
+            name = entry.get_text().strip()
+            if name:
+                dialog.close()
+                action(name)
+        entry.connect("activate", lambda _: finish())
+        layout.append(button("Zatwierdź", finish, style="primary"))
+        dialog.present()
+        entry.grab_focus()
+
+    def add_menu(self, song):
+        if not song:
+            self.notice("Najpierw wybierz utwór.")
+            return
+        dialog, layout = self.dialog("Dodaj do playlisty")
+
+        def choose(pl):
+            dialog.close()
+            self.lib.add(pl, [song])
+            if self.page == "lists":
+                self.show_page("lists", self.selected)
+            self.notice("Zapisano w playliście „"+pl["name"]+"”")
+
+        def create():
+            dialog.close()
+            self.prompt("Nowa playlista", lambda name: choose(self.lib.create(name)))
+        layout.append(button("Nowa playlista", create, style="primary"))
+        choices = box(vertical=True)
+        for pl in self.lib.lists:
+            choices.append(button(pl["name"], lambda pl=pl: choose(pl)))
+        if self.lib.lists:
+            layout.append(Gtk.ScrolledWindow(child=choices, min_content_height=220))
+        dialog.present()
+
+    def shelf_row(self, item):
+        songs = item["songs"]
+        control = button(item["name"], lambda: self.show_page("lists", item), style="shelf")
+        desc = str(len(songs))+" utw.   ·   "+clock(sum(s["duration"] for s in songs))
+        control.set_child(box(self.picture(songs[0] if songs else None, 50),
+                              box(label(item["name"],"bold",True), label(desc,"muted"),vertical=True,gap=4),
+                              Gtk.Image.new_from_icon_name("go-next-symbolic")))
+        self.body.append(control)
+
+    def library(self, pl):
+        if not pl:
+            self.heading.set_text("Playlisty")
+            self.tools.append(button("Import ze Spotify", lambda: self.prompt("Link do playlisty Spotify", self.import_link)))
+            self.tools.append(button("Nowa playlista", lambda: self.prompt("Nowa playlista",
+                                     lambda name: self.show_page("lists",self.lib.create(name))), style="primary"))
+            for item in self.lib.lists:
+                self.shelf_row(item)
+            if not self.lib.lists:
+                self.body.append(label("Utwórz playlistę albo wklej link do publicznej listy Spotify.", "muted"))
+            return
+        self.heading.set_text(pl["name"])
+
+        def rename(name):
+            pl["name"] = name
+            self.lib.commit()
+            self.heading.set_text(name)
+
+        def shuffle(switch, _):
+            pl["shuffle"] = switch.get_active()
+            self.lib.commit()
+
+        def delete():
+            dialog, layout = self.dialog("Usunąć playlistę?")
+            def confirm():
+                dialog.close()
+                if self.importing is pl:
+                    self.cancel_import()
+                self.lib.lists.remove(pl)
+                self.lib.commit()
+                self.show_page("lists")
+            layout.append(label(pl["name"]))
+            layout.append(button("Usuń playlistę", confirm))
+            dialog.present()
+
+        def play():
+            songs = pl["songs"]
+            if songs:
+                import random
+                index = random.randrange(len(songs)) if pl["shuffle"] else 0
+                self.player.start(songs, index, pl["shuffle"])
+
+        self.tools.append(button("Playlisty", lambda: self.show_page("lists"), "go-previous"))
+        self.tools.append(button("Zmień nazwę", lambda: self.prompt("Nazwa playlisty", rename, pl["name"]), "document-edit"))
+        self.tools.append(button("Usuń playlistę", delete, "user-trash"))
+        self.shuffle = Gtk.Switch(active=pl["shuffle"], valign=Gtk.Align.CENTER)
+        self.shuffle.connect("notify::active", shuffle)
+        self.body.append(box(button("Odtwórz", play, style="primary"), label("Losowo"), self.shuffle,
+                             button("Dodaj pliki", self.files), button("Dodaj grany utwór", lambda: self.add_now(pl))))
+        self.tracks(pl["songs"], pl)
+        if pl["missing"]:
+            self.body.append(button(f"Ponów dopasowanie ({len(pl['missing'])})", lambda: self.resume(pl)))
+            for row in pl["missing"]:
+                link = Gtk.LinkButton.new_with_label("https://open.spotify.com/track/"+row["key"], "Spotify ↗")
+                self.body.append(box(label(row["title"]+" · "+row["artist"],"muted",True),link))
+
+    def add_now(self, pl):
+        if self.player.song:
+            self.lib.add(pl, [self.player.song])
+            self.show_page("lists", pl)
+        else:
+            self.notice("Najpierw włącz utwór.")
+
+    def import_link(self, text):
+        key = catalog.spotify(text,"playlist")
+        if not key or self.importing:
+            self.notice("Sprawdź link lub zakończ poprzedni import.")
+            return
+        existing = next((p for p in self.lib.lists if p["source"] == key), None)
+        if existing:
+            self.resume(existing)
+            return
+
+        def begin(result):
+            name, rows = result
+            pl = self.lib.create(name, key)
+            pl["missing"] = rows
+            self.lib.commit()
+            self.resume(pl)
+        self.fetch(lambda: catalog.playlist(key), begin)
+
+    def cancel_import(self):
+        playlist = self.importing
+        self.importing = None
+        self.cancel.set_visible(False)
+        if playlist and self.selected is playlist:
+            self.show_page("lists", playlist)
+        self.notice("Import zatrzymany. Możesz go wznowić w playliście.")
+
+    def resume(self, pl):
+        if self.importing:
+            return
+        self.importing = pl
+        self.cancel.set_visible(True)
+        pending = list(pl["missing"])
+        token = self.import_token = object()
+        self.show_page("lists", pl)
+
+        def advance():
+            if self.importing is not pl or self.import_token is not token:
+                return
+            if not pending:
+                self.importing = None
+                self.cancel.set_visible(False)
+                if self.selected is pl:
+                    self.show_page("lists", pl)
+                self.notice(f"Zapisano {len(pl['songs'])} utw.  ·  Brak dopasowania dla {len(pl['missing'])}")
+                return
+            row = pending.pop(0)
+            self.notice("Dopasowuję  ·  "+row["title"])
+
+            def finish(song):
+                if self.importing is pl and self.import_token is token:
+                    if song:
+                        pl["missing"].remove(row)
+                        self.lib.add(pl, [song])
+                    advance()
+            background(lambda: catalog.match(row, catalog.search(row["artist"]+" "+row["title"])),
+                       finish, lambda _: finish(None))
+        advance()
+
+    def files(self):
+        chooser = Gtk.FileChooserNative.new("Otwórz pliki audio", self, Gtk.FileChooserAction.OPEN, "Otwórz", "Anuluj")
+        chooser.set_select_multiple(True)
+        audio = Gtk.FileFilter()
+        audio.set_name("Muzyka")
+        audio.add_mime_type("audio/*")
+        chooser.add_filter(audio)
+        pl = self.selected
+        def respond(dialog, response):
+            if response == Gtk.ResponseType.ACCEPT:
+                self.open_files([file.get_path() for file in dialog.get_files()], pl)
+            dialog.destroy()
+        chooser.connect("response", respond)
+        self.chooser = chooser
+        chooser.show()
+
+    def open_files(self, paths, pl=None):
+        def read():
+            songs = []
+            for path in paths:
+                try:
+                    if path:
+                        songs.append(local_song(path))
+                except (ValueError, GLib.Error, OSError):
+                    continue
+            return songs
+
+        def done(songs):
+            if songs:
+                if pl and pl in self.lib.lists:
+                    self.lib.add(pl, songs)
+                    self.show_page("lists", pl)
+                else:
+                    self.results = songs
+                    self.show_page("search")
+                    self.player.start(songs)
+            if len(songs) < len(paths):
+                self.notice(f"Pominięto {len(paths)-len(songs)} nieobsługiwanych plików.")
+        self.notice("Czytam pliki…")
+        background(read, done, self.error)
+
+    def equalizer(self):
+        self.heading.set_text("Korektor")
+        state = self.lib.state
+        self.enabled = Gtk.Switch(active=state["enabled"], valign=Gtk.Align.CENTER)
+        self.tools.append(label("Włączony"))
+        self.tools.append(self.enabled)
+        self.bands = []
+        graph = box(style="graph", gap=12)
+        names = {**PRESETS, **state["presets"]}
+        presets = Gtk.DropDown.new_from_strings(["Ręcznie"]+list(names))
+        self.presets = presets
+
+        def enable(switch, _):
+            state["enabled"] = switch.get_active()
+            self.player.equalize()
+            self.lib.commit()
+
+        def manual(scale, i, caption):
+            state["eq"][i] = int(scale.get_value())
+            caption.set_text(f"{state['eq'][i]:+} dB")
+            if not self.busy:
+                presets.set_selected(0)
+                self.enabled.set_active(True)
+                self.player.equalize()
+
+        def apply(combo, _):
+            index = combo.get_selected()
+            if index:
+                self.busy = True
+                self.enabled.set_active(True)
+                for scale, value in zip(self.bands, list(names.values())[index-1]):
+                    scale.set_value(value)
+                self.busy = False
+                self.player.equalize()
+                self.lib.commit()
+
+        def store(name):
+            if name in PRESETS or name == "Ręcznie":
+                self.notice("Wybierz inną nazwę.")
+                return
+            state["presets"][name] = state["eq"].copy()
+            self.lib.commit()
+            self.show_page("eq")
+
+        self.enabled.connect("notify::active", enable)
+        presets.connect("notify::selected", apply)
+        self.body.append(box(presets, button("Zapisz preset", lambda: self.prompt("Nazwa presetu", store)),
+                             button("Wyzeruj", lambda: presets.set_selected(1))))
+        for i, freq in enumerate(BANDS):
+            scale = slider(state["eq"][i],-12,12,True)
+            scale.set_size_request(42,210)
+            caption = label(f"{state['eq'][i]:+} dB","accent")
+            scale.connect("value-changed", manual, i, caption)
+            self.bands.append(scale)
+            col = box(caption,scale,label(str(freq)+" Hz","muted"),vertical=True)
+            col.set_hexpand(True)
+            for child in (col.get_first_child(),col.get_last_child()):
+                child.set_halign(Gtk.Align.CENTER)
+            graph.append(col)
+        self.body.append(graph)
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id=APP, flags=Gio.ApplicationFlags.HANDLES_OPEN)
+
+    def do_activate(self):
+        if not self.get_active_window():
+            Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
+            css = Gtk.CssProvider()
+            css.load_from_path(str(ROOT/"style.css"))
+            Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            self.window = Window(self, Library())
+        self.window.present()
+
+    def do_open(self, files, count, hint):
+        self.do_activate()
+        self.window.open_files([f.get_path() for f in files])
+
+
+if __name__ == "__main__":
+    GLib.set_application_name("Lunora")
+    sys.exit(App().run(sys.argv))

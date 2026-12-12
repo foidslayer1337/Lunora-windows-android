@@ -1,0 +1,57 @@
+name: Lunora Linux Flatpak
+on:
+  push:
+    branches: [main]
+    paths: ['linux/**', '.github/workflows/linux.yml', 'app/src/main/assets/catalog/lunora_catalog.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  flatpak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install runtime
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends flatpak xvfb xauth dbus-x11 pulseaudio pulseaudio-utils desktop-file-utils librsvg2-common weston ffmpeg
+          flatpak --user remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak --user install -y --noninteractive --no-related flathub org.gnome.Platform//50
+      - name: Package and install
+        run: |
+          desktop-file-validate linux/lunora.desktop
+          bash linux/package.sh
+          flatpak --user install --bundle -y --noninteractive Lunora-Linux-2.2.1-x86_64.flatpak
+          flatpak info io.github.foidslayer1337.Lunora
+      - name: Test installed Flatpak
+        run: |
+          timeout 400 dbus-run-session -- xvfb-run -a bash linux/test.sh
+      - name: Publish tested Linux bundle
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=linux-v2.2.1
+          file=Lunora-Linux-2.2.1-x86_64.flatpak
+          sha256sum "$file" > "$file.sha256"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Lunora 2.2.1 · Linux x86_64" --notes "Pobierz plik .flatpak i otwórz go w menedżerze oprogramowania. [Instrukcja instalacji](https://github.com/$GITHUB_REPOSITORY#linux). Pierwsza instalacja może pobrać współdzielone środowisko GNOME 50. Wersja z GTK 4, GStreamerem, playlistami, poleceniami, statystykami i sterowaniem MPRIS."
+            gh release upload "$tag" "$file" "$file.sha256"
+            gh release edit "$tag" --draft=false --latest=false
+          elif [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true ]; then
+            gh release upload "$tag" "$file" "$file.sha256" --clobber
+            gh release edit "$tag" --draft=false --latest=false
+          else
+            echo "Release already published. Bump version to ship another build."
+            exit 0
+          fi
+          gh release view "$tag" --json assets --jq '.assets[].url'
+          mkdir -p "$RUNNER_TEMP/verify"
+          gh release download "$tag" --dir "$RUNNER_TEMP/verify" --pattern "$file"
+          cmp "$file" "$RUNNER_TEMP/verify/$file"
