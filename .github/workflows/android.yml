@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths-ignore: ['desktop/**', 'linux/**', '.github/workflows/linux.yml', 'README.md', '.github/workflows/windows.yml', '.github/workflows/android-offline.yml', 'distribution/android/**']
+paths-ignore: ['desktop/**', 'linux/**', 'ios/**', '.github/workflows/ios.yml', '.github/workflows/linux.yml', 'README.md', '.github/workflows/windows.yml', '.github/workflows/android-offline.yml', 'distribution/android/**']
 permissions:
   contents: read
 jobs:
