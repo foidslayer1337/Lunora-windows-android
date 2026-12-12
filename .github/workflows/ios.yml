@@ -52,7 +52,7 @@ jobs:
           print(phone['name'])
           with open(os.environ['GITHUB_ENV'],'a') as f: print("SIM="+phone['udid'],file=f)
           PY
-      - name: Compile simulator binary and boot iOS
+      - name: Compile simulator binary
         run: |
           set -euo pipefail
           xcodebuild -quiet -project Lunora.xcodeproj -scheme Lunora -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath Build ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES build
@@ -61,6 +61,7 @@ jobs:
           xcrun simctl boot "$SIM"
           xcrun simctl bootstatus "$SIM" -b
       - name: Install and exercise local and live playback
+        id: playback
         run: |
           set -euo pipefail
           app=io.github.foidslayer1337.Lunora
@@ -96,7 +97,8 @@ jobs:
           tag=ios-v2.2.1
           file=Lunora-iOS-2.2.1-unsigned.ipa
           if ! gh release view "$tag" > /dev/null 2>&1; then
-            gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Lunora 2.2.1 · iOS" --notes "Wersja dla iPhone’a i iPada, iOS 15 lub nowszy. Paczka IPA bez podpisu Apple. Wymaga podpisania przy instalacji, np. w Sideloadly. [Instrukcja i kod](https://github.com/$GITHUB_REPOSITORY#ios)."
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+            gh release create "$tag" --draft --title "Lunora 2.2.1 · iOS" --notes "For iPhone and iPad running iOS or iPadOS 15 or later. This ARM64 IPA is unsigned. Sign it with your Apple account during installation using a tool such as Sideloadly. See the [installation guide](https://github.com/foidslayer1337/Lunora-windows-android#ios)."
           elif [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" != true ]; then
             echo "Already published. Increase the release version to publish new binaries."
             exit 0
@@ -107,3 +109,12 @@ jobs:
           gh release download "$tag" -D "$RUNNER_TEMP/verify" --pattern "$file"
           cmp "$file" "$RUNNER_TEMP/verify/$file"
           gh release list --exclude-drafts --limit 10
+      - name: Preserve the IPA if release publication fails
+        if: failure() && steps.playback.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lunora-iOS-2.2.1
+          path: |
+            ios/*.ipa
+            ios/*.ipa.sha256
+          retention-days: 7

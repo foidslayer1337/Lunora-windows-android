@@ -1,32 +1,57 @@
 # Lunora
 
-Lekki odtwarzacz muzyki na iOS, Androida, Windows i Linuksa. Słuchaj plików z urządzenia i nagrań dostępnych na SoundCloud. Każda wersja zapisuje playlisty, ustawienia i statystyki lokalnie, bez konta Lunory.
+A lightweight music player for iOS, Android, Windows and Linux. Play local files and stream available tracks from SoundCloud. Each device stores its own playlists, settings and listening history. You don't need a Lunora account.
 
-## Pobierz wersję 2.2.1
+## Download 2.2.1
 
-| System | Pobierz | Uruchomienie |
+| Platform | Download | Installation |
 | --- | --- | --- |
-| iOS / iPadOS 15+ | [IPA bez podpisu](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/ios-v2.2.1/Lunora-iOS-2.2.1-unsigned.ipa) | [Podpisz i zainstaluj na swoim urządzeniu](#ios). |
-| Linux x86_64 | [Flatpak](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v2.2.1/Lunora-Linux-2.2.1-x86_64.flatpak) | Otwórz pakiet w menedżerze oprogramowania lub użyj terminala. |
-| Windows x64 | [ZIP](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v2.2.1/Lunora-Windows-2.2.1-x64.zip) | Rozpakuj cały folder i uruchom `Lunora.exe`. |
-| Android | [APK](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.2.1/Lunora.apk) | Zainstaluj na obecnej wersji. Jeśli Android zgłosi inny podpis, zachowaj aplikację i użyj [pakietu migracji USB](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.2.1/Lunora-Android-USB.zip). |
+| iOS / iPadOS 15+ | [Unsigned IPA](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/ios-v2.2.1/Lunora-iOS-2.2.1-unsigned.ipa) | [Sign and install the app](#ios) using your Apple account. |
+| Android | [APK](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.2.1/Lunora.apk) | Install over your existing version. If the signatures differ, keep the old app and follow the [migration guide](#android). |
+| Windows x64 | [ZIP](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v2.2.1/Lunora-Windows-2.2.1-x64.zip) | Extract the entire folder and run `Lunora.exe`. |
+| Linux x86_64 | [Flatpak](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v2.2.1/Lunora-Linux-2.2.1-x86_64.flatpak) | Open in your software manager or [install from the terminal](#linux). |
+
+[All current releases](https://github.com/foidslayer1337/Lunora-windows-android/releases) · The app interface is in Polish.
+
+## Features
+
+- **Search** by title or artist, or paste a public Spotify track link.
+- **Playlists** support reordering, shuffle and public Spotify links. Lunora uses the Spotify preview to find matching tracks on SoundCloud. The preview may omit some tracks. You can retry missing matches. Spotify provides metadata only.
+- **For You** recommends tracks based on your playlists, related recordings, genre, tags, tempo and dynamics when available.
+- **Equalizer** offers six bands from 60 Hz to 15 kHz and custom presets.
+- **Listening stats** show your total listening time and your top track by time played on each device.
+
+Track availability depends on the provider and your region. Changes to the public catalog or preview pages may affect search and imports.
 
 ## iOS
 
-Plik `.ipa` zawiera aplikację na urządzenia ARM64. Wydanie z GitHuba wymaga podpisania przez użytkownika.
+The GitHub release contains an unsigned ARM64 app for iPhone and iPad. It needs a signature before iOS can run it.
 
-1. Na Windowsie lub macOS pobierz [Sideloadly](https://sideloadly.io/) i plik IPA z tabeli.
-2. Podłącz iPhone’a lub iPada przez USB, zaakceptuj połączenie z komputerem i wybierz urządzenie w Sideloadly.
-3. Przeciągnij IPA do okna programu. Użyj własnego konta Apple do podpisania i instalacji. Przy aktualizacjach zachowaj to samo konto oraz identyfikator aplikacji.
-4. Jeśli system tego wymaga, zaufaj własnemu profilowi deweloperskiemu w ustawieniach urządzenia. Przy darmowym koncie podpis zwykle trzeba odnawiać co 7 dni. [FAQ Sideloadly](https://sideloadly.io/faq)
+1. Download the IPA above and [Sideloadly](https://sideloadly.io/) for Windows or macOS.
+2. Connect your device over USB, trust the computer and select the device in Sideloadly.
+3. Drop the IPA into Sideloadly and use your own Apple account to sign and install it. Keep the same account and bundle identifier for updates.
+4. If prompted, trust your developer profile in Settings. Free accounts generally require signing again every seven days. See the [Sideloadly FAQ](https://sideloadly.io/faq).
 
-Alternatywnie na Macu z Xcode 26 i XcodeGen uruchom w katalogu `ios` kolejno `swift Icon.swift`, `xcodegen generate` i `open Lunora.xcodeproj`. Wybierz własny zespół w Signing & Capabilities i uruchom projekt na iPhonie.
+To build from source on a Mac with Xcode 26 and XcodeGen, run these commands from the repository root.
 
-Lunora obsługuje ekran blokady i odtwarzanie w tle. Przesuń miniodtwarzacz w lewo lub prawo, żeby zmienić utwór. Dotknij tytułu, aby zobaczyć pełny odtwarzacz. Aplikacja kopiuje wybrane pliki audio do własnej biblioteki. Usunięcie aplikacji usuwa także jej lokalne dane.
+```sh
+cd ios
+swift Icon.swift
+xcodegen generate
+open Lunora.xcodeproj
+```
+
+Choose your team under **Signing & Capabilities** and select your iPhone as the run destination.
+
+Swipe the mini player left or right to change tracks. Tap the title to open the full player. The app supports background audio and lock screen controls. Imported audio files are copied into the app library. Deleting the app also deletes its local data.
+
+## Android
+
+For a one-time migration from an older GitHub build, keep the old app installed. Extract the [USB migration package](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.2.1/Lunora-Android-USB.zip) on Windows and follow the [migration instructions](tools/android-update/Instrukcja.txt). Check your playlists in Lunora Mobile before removing the old app. Future updates only need the APK.
 
 ## Linux
 
-W katalogu z pobranym plikiem uruchom poniższe polecenia. Potrzebujesz Flatpaka i połączenia z internetem. Przy pierwszej instalacji Flatpak może pobrać dodatkowo współdzielone środowisko GNOME 50.
+Run these commands in the directory containing the downloaded bundle. Flatpak and an internet connection are required. The first installation may download the shared GNOME 50 runtime.
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
@@ -35,27 +60,19 @@ flatpak install --user --bundle ./Lunora-Linux-2.2.1-x86_64.flatpak
 flatpak run io.github.foidslayer1337.Lunora
 ```
 
-Lunora pojawi się w menu aplikacji. Obsługuje Wayland i X11, dźwięk przez PulseAudio lub zgodny interfejs PipeWire oraz sterowanie z pulpitu przez MPRIS. Pliki można otwierać przez okno wyboru lub menu kontekstowe. Katalog Muzyka udostępniony jest tylko do odczytu.
+Lunora appears in the application menu. It supports Wayland, X11, PulseAudio, PipeWire with PulseAudio compatibility and MPRIS desktop controls. Open files from the file picker or context menu. The app has read-only access to the Music directory.
 
-Biblioteka Linuksa znajduje się w `~/.var/app/io.github.foidslayer1337.Lunora/data/lunora/library.json`. Przed przeniesieniem danych zamknij odtwarzacz. Pliki muzyczne pozostają w swoim pierwotnym miejscu.
+The Linux library is stored in `~/.var/app/io.github.foidslayer1337.Lunora/data/lunora/library.json`. Close the player before moving library data. Audio files stay in their original locations.
 
-## Funkcje
+## Source and tests
 
-- **Szukaj** przyjmuje tytuł, wykonawcę i publiczny link do utworu Spotify.
-- **Playlisty** umożliwiają zmianę kolejności, odsłuch losowy oraz import z linku Spotify. Lunora odczytuje publiczny podgląd i wyszukuje odpowiedniki na SoundCloud. Podgląd może być krótszy od oryginału. Niedopasowane utwory można ponowić. Spotify służy wyłącznie do pobierania metadanych.
-- **Dla Ciebie** wykorzystuje utwory z playlist, podobne nagrania, gatunki, tagi, tempo i dynamikę, jeśli dane są dostępne.
-- **Korektor** udostępnia sześć pasm od 60 Hz do 15 kHz i zapis własnych ustawień.
-- **Statystyki** pokazują czas słuchania i ulubiony utwór według czasu odtwarzania na danym urządzeniu.
-
-## Kod i testy
-
-| Platforma | Kod | Automatyzacja |
+| Platform | Source | GitHub Actions |
 | --- | --- | --- |
-| iOS | [SwiftUI i AVFoundation](ios/) | [Kompilacja ARM64 oraz testy w symulatorze](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/ios.yml) |
-| Linux | [Python, GTK 4 i GStreamer](linux/) | [Budowa i test zainstalowanego Flatpaka](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/linux.yml) |
-| Windows | [C# i WPF](desktop/) | [Budowa i test Windows](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/windows.yml) |
-| Android | [Projekt Gradle](app/) | [Budowa APK](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/android.yml) |
+| iOS | [SwiftUI and AVFoundation](ios/) | [ARM64 build and iPhone simulator tests](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/ios.yml) |
+| Android | [Gradle project](app/) | [APK build and emulator tests](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/android.yml) |
+| Windows | [C# and WPF](desktop/) | [Windows build and playback tests](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/windows.yml) |
+| Linux | [Python, GTK 4 and GStreamer](linux/) | [Flatpak installation and playback tests](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/linux.yml) |
 
-Pakiet linuksowy buduje się poleceniem `bash linux/package.sh` w katalogu repozytorium na Linuksie x86_64 z Flatpakiem, curl i obsługą ikon SVG. Skrypt sprawdza sumę SHA-256 pobranego [yt-dlp](https://github.com/yt-dlp/yt-dlp), który działa jako osobny proces podczas wyszukiwania i ustalania adresów audio. Aplikacja przygotowuje adres następnego utworu bez pobierania całej kolejki.
+To build the Linux bundle, run `bash linux/package.sh` from the repository root on x86_64 Linux with Flatpak, curl and SVG support. The script verifies the SHA-256 checksum of [yt-dlp](https://github.com/yt-dlp/yt-dlp), which runs in a separate process during search and stream resolution. Lunora prepares the next stream URL without downloading the entire queue.
 
-Testy w GitHub Actions uruchamiają pakiet w wirtualnej sesji graficznej z wyjściem PulseAudio. Sprawdzają lokalne odtwarzanie, sterowanie, bibliotekę, korektor, statystyki i usługi sieciowe. Dostępność nagrań zależy od regionu oraz dostawcy.
+Linux tests use a virtual display and PulseAudio output. iOS tests run a simulator build alongside a separate unsigned device build. These checks cover playback, playlist storage, the equalizer, listening statistics and live catalog access.
