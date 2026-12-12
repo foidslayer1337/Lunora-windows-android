@@ -2,16 +2,18 @@ name: Build Lunora for Windows
 on:
   push:
     branches: [main]
-    paths: ['desktop/**', '.github/workflows/windows.yml']
+    paths: ['desktop/**', '.github/workflows/windows.yml', 'app/src/main/assets/catalog/lunora_catalog.py']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
@@ -35,8 +37,26 @@ jobs:
           Copy-Item (Join-Path $exe[0].DirectoryName '*') $dest -Recurse
       - name: Test playback and sample memory usage
         run: ./desktop/Smoke.ps1 -App (Resolve-Path package/Lunora/Lunora.exe)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Lunora-Windows-x64
-          path: package/Lunora/
-          if-no-files-found: error
+      - name: Publish the tested Windows download
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = ([xml](Get-Content -Raw desktop/Lunora.csproj)).Project.PropertyGroup[0].Version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid version' }
+          $tag = "windows-v$version"
+          $zip = "Lunora-Windows-$version-x64.zip"
+          [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path package/Lunora).Path, (Join-Path $PWD $zip))
+          Get-FileHash $zip | Format-List
+          $existing = gh release list --json tagName --limit 100 --jq '.[].tagName'
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to list releases' }
+          if ($existing -notcontains $tag) {
+            gh release create $tag --target $env:GITHUB_SHA --title "Lunora $version · Windows x64" --draft --notes "Wypakuj cały ZIP i uruchom Lunora.exe. Biblioteka z poprzedniej wersji wczyta się automatycznie. Wydanie zawiera polecenia Dla Ciebie, długości utworów i statystyki słuchania."
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to create release' }
+          }
+          gh release upload $tag $zip --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to upload the tested package' }
+          gh release edit $tag --draft=false --latest=false
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to publish release' }
+          gh release view $tag --json assets --jq '.assets[].url'

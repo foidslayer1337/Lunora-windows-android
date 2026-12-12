@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>Lunora</AssemblyName>
-    <Version>2.1.0</Version>
+    <Version>2.2.1</Version>
     <ApplicationIcon>Lunora.ico</ApplicationIcon>
   </PropertyGroup>
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
@@ -17,6 +17,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Assets/Studio.jpg" />
+    <Content Include="../app/src/main/assets/catalog/lunora_catalog.py"
+             Link="catalog/lunora/yt_dlp_plugins/extractor/lunora_catalog.py"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="LibVLCSharp" Version="3.10.2" />
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
     <PackageReference Include="TagLibSharp" Version="2.3.0" />

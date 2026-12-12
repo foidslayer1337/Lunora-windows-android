@@ -32,6 +32,17 @@ function Find-Control($root, [string]$id) {
 }
 $first = Write-Tone 'First' 8
 $second = Write-Tone 'Second' 30
+$dataRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Lunora'
+$library = Join-Path $dataRoot 'library.json'
+$fixture = $env:GITHUB_ACTIONS -eq 'true' -and !(Test-Path -LiteralPath $library)
+if ($fixture) {
+    [void][IO.Directory]::CreateDirectory($dataRoot)
+    $previous = @{Playlists=@(@{Name='Cardio'; Songs=@(
+        @{Name='First'; Artist='Test'; FilePath=$first},
+        @{Name='Legacy SoundCloud'; Artist='Test'; Id='343609555'}
+    )})}
+    [IO.File]::WriteAllText($library, ($previous | ConvertTo-Json -Depth 6))
+}
 $process = Start-Process $App -ArgumentList ('"{0}" "{1}"' -f $first,$second) -PassThru
 try {
     $deadline = (Get-Date).AddSeconds(65)
@@ -66,9 +77,22 @@ try {
     }
     Click-Id 'Toggle'
     Wait-Until { (Find-Control $root 'Toggle').Current.Name -eq 'Odtwórz' } 'Pause button did not switch state'
+    if ($fixture) {
+        Click-Id 'StatsTab'
+        Wait-Until { (Find-Control $root 'StatTrack').Current.Name -eq 'First' } 'Favorite was not the longest played track'
+        Wait-Until { (Find-Control $root 'StatMinutes').Current.Name -eq '<1' } 'Missing listening time'
+        $statsFile = Join-Path $dataRoot 'listening.json'
+        $totalBefore = ((Get-Content -Raw $statsFile | ConvertFrom-Json -AsHashtable).Values | Measure-Object -Property Ms -Sum).Sum
+        if ($totalBefore -lt 6000 -or $totalBefore -gt 16000) { throw "Unexpected listening time $totalBefore" }
+    }
     $slider=Find-Control $root 'Seek'
     $slider.GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern).SetValue(400)
     Wait-Until { (Find-Control $root 'Clock').Current.Name -match '^0:1[12] /' } 'Seek did not move the decoder'
+    if ($fixture) {
+        $totalAfter = ((Get-Content -Raw $statsFile | ConvertFrom-Json -AsHashtable).Values | Measure-Object -Property Ms -Sum).Sum
+        if ($totalAfter -ne $totalBefore) { throw 'Paused seek added time' }
+        Write-Output 'PASS stats, favorite, persistent time, paused seek.'
+    }
     Click-Id 'Toggle'
     Wait-Until { (Find-Control $root 'Clock').Current.Name -match '^0:1[3-6] /' } 'Playback failed to resume after seeking'
     Click-Id 'Prev'
@@ -88,6 +112,13 @@ try {
     $switch.Toggle()
     Wait-Until { $switch.Current.ToggleState -ne $state } 'Equalizer switch did not change'
     Click-Id 'LibraryTab'
+    if ($fixture) {
+        Click-Id 'PlaylistCard'
+        Wait-Until { (Find-Control (Find-Control $root 'Tracks') 'TrackDuration').Current.Name -eq '0:08' } 'Missing duration in an existing playlist'
+        $restored = Get-Content -Raw $library | ConvertFrom-Json
+        if ($restored.Playlists[0].Name -ne 'Cardio' -or $restored.Playlists[0].Songs.Count -ne 2) { throw 'Playlist was not preserved' }
+        Write-Output 'PASS legacy playlist and local track duration.'
+    }
     Click-Id 'SearchTab'
     Click-Id 'RowPlay'
     Wait-Until { (Find-Control $root 'MiniTitle').Current.Name -eq 'First' } 'The play button on the first row did not start its track'
@@ -121,6 +152,7 @@ try {
     if ($rows.Count -le 2) { Write-Warning "Live catalogue unavailable: $((Find-Control $root 'Status').Current.Name)"; return }
     $expectedName=(Find-Control $rows[0] 'TrackName').Current.Name
     if(!$expectedName){throw 'Missing title on the first search result'}
+    if ((Find-Control $rows[0] 'TrackDuration').Current.Name -notmatch '\d+:\d\d') {throw 'Missing search duration'}
     $rows[0].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     $rows[0].SetFocus()
     [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
@@ -132,6 +164,19 @@ try {
         if ($name -eq $expectedName -and $stamp -match '^0:0[2-9] / ') {
             $process.Refresh()
             Write-Output "PASS SoundCloud playback; steady application working set $([Math]::Round($process.WorkingSet64/1MB,1)) MiB."
+            if ($fixture) {
+                Click-Id 'FeedBack'
+                $deadline = (Get-Date).AddSeconds(65)
+                do {
+                    Start-Sleep -Milliseconds 400
+                    $cache = Join-Path $dataRoot 'discovery.json'
+                    if (Test-Path $cache) { break }
+                } while ((Get-Date) -lt $deadline)
+                if (!(Test-Path $cache)) { throw "No feed: $((Find-Control $root 'FeedNote').Current.Name)" }
+                $feed = Get-Content -Raw $cache | ConvertFrom-Json
+                if (!$feed.Songs.Count -or $feed.Songs.Id -contains '343609555' -or $feed.Songs[0].DurationMs -le 0) {throw 'Invalid recommendations'}
+                Write-Output "PASS $($feed.Songs.Count) personalized recommendations, saved-track exclusion and durations."
+            }
             return
         }
     } while ((Get-Date) -lt $deadline)

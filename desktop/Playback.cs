@@ -8,6 +8,7 @@ public sealed class Playback : IDisposable
     private readonly Catalog catalog;
     private readonly Library library;
     private readonly Dispatcher dispatcher;
+    internal ListeningStats Stats { get; } = new();
     private readonly Lazy<Task<LibVLC>> engine = new(() => Task.Run(() =>
     {
         Core.Initialize();
@@ -105,6 +106,7 @@ public sealed class Playback : IDisposable
     private void RetirePlayer(bool handoff = false)
     {
         if (player is not {} previous) return;
+        Stats.Stop();
         player = null;
         if (handoff && previous.IsPlaying) previous.SetPause(true);
         Release(previous);
@@ -156,21 +158,31 @@ public sealed class Playback : IDisposable
             void Notify(Action fn) => dispatcher.BeginInvoke(new Action(() => { if (!disposed && player == current) fn(); }));
             current.EndReached += (_, _) => Notify(() =>
             {
+                Stats.Progress(song, Duration, Environment.TickCount64);
+                Stats.Stop();
                 if (CanNext) Skip(1);
                 else { Wanted = false; song.Playing = false; Changed?.Invoke(); }
             });
             current.Playing += (_, _) => Notify(() =>
             {
                 if (!Wanted) current.SetPause(true);
-                else { Message?.Invoke(""); PrepareNext(); }
+                else { Stats.Resume(Position, Environment.TickCount64); Message?.Invoke(""); PrepareNext(); }
                 Changed?.Invoke();
             });
-            current.Paused += (_, _) => Notify(() => Changed?.Invoke());
+            current.Paused += (_, _) => Notify(() => { Stats.Stop(); Changed?.Invoke(); });
             long length = current.Length;
+            if (length > 0 && song.DurationMs == 0) song.DurationMs = length;
             int settled = 0, nearEnd = 0;
-            current.LengthChanged += (_, e) => Interlocked.Exchange(ref length, e.Length);
+            current.LengthChanged += (_, e) =>
+            {
+                var ms = e.Length;
+                Interlocked.Exchange(ref length, ms);
+                if (ms > 0) Notify(() => { if (song.DurationMs == 0) song.DurationMs = ms; });
+            };
             current.TimeChanged += (_, e) =>
             {
+                long at = e.Time, now = Environment.TickCount64;
+                Notify(() => { if (Wanted) Stats.Progress(song, at, now); });
                 long duration = Interlocked.Read(ref length);
                 if (e.Time >= 2500 && Interlocked.Exchange(ref settled, 1) == 0) Notify(PrepareNext);
                 if (duration > 0 && duration - e.Time <= 8000 && Interlocked.Exchange(ref nearEnd, 1) == 0) Notify(PrepareNext);
@@ -190,6 +202,7 @@ public sealed class Playback : IDisposable
     }
     private void Fail(string message)
     {
+        Stats.Stop();
         failed = true; Wanted = false;
         DropWarm();
         if (Current != null) Current.Playing = false;
@@ -263,12 +276,18 @@ public sealed class Playback : IDisposable
         if (Current == null) return;
         if (play && (failed || player?.State == VLCState.Ended)) { Select(index); return; }
         Wanted = play; Current.Playing = play;
-        if (!play) { DropWarm(); if (Playing) player!.SetPause(true); Message?.Invoke(""); }
+        if (!play) { Stats.Stop(); DropWarm(); if (Playing) player!.SetPause(true); Message?.Invoke(""); }
         else { try { StartPrepared(); } catch (Exception ex) { Fail(ex.Message); return; } }
         Changed?.Invoke();
     }
     public void Toggle() => SetPlaying(!Wanted);
-    public void Seek(long ms) { if (Seekable) player!.Time = Math.Clamp(ms, 0, Duration); }
+    public void Seek(long ms)
+    {
+        if (!Seekable) return;
+        var target = Math.Clamp(ms, 0, Duration);
+        if (Wanted) Stats.Resume(target, Environment.TickCount64);
+        player!.Time = target;
+    }
     public void SetVolume(int v) { library.Volume = Math.Clamp(v, 0, 100); if (player != null) player.Volume = library.Volume; }
     public static readonly int[] Frequencies=[60,150,400,1000,2400,15000];
     public void Equalize()

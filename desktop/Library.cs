@@ -12,6 +12,39 @@ public sealed class Song : INotifyPropertyChanged
     public string FilePath { get; set; } = "";
     public string Image { get; set; } = "";
     public string ImportKey { get; set; } = "";
+    public string Genre { get; set; } = "";
+    public string[] Tags { get; set; } = [];
+    public double Bpm { get; set; }
+    public string Waveform { get; set; } = "";
+    [JsonIgnore] public string Seed { get; set; } = "";
+    [JsonIgnore] internal double[]? Shape { get; set; }
+    private long durationMs;
+    public long DurationMs
+    {
+        get => durationMs;
+        set
+        {
+            if (value <= 0 || durationMs == value) return;
+            durationMs = value;
+            PropertyChanged?.Invoke(this, new(nameof(DurationText)));
+        }
+    }
+    [JsonIgnore] public string DurationText => FormatTime(DurationMs);
+    public static string FormatTime(long ms) => ms <= 0 ? "—" : ms >= 3600000
+        ? $"{ms/3600000}:{ms/60000%60:00}:{ms/1000%60:00}" : $"{ms/60000}:{ms/1000%60:00}";
+    public Song Copy() => new()
+    {
+        Name = Name, Artist = Artist, Id = Id, FilePath = FilePath, Image = Image,
+        Genre = Genre, Tags = Tags, Bpm = Bpm, Waveform = Waveform, DurationMs = DurationMs
+    };
+    public void UpdateMetadata(Song source)
+    {
+        if (source.Genre.Length > 0) Genre = source.Genre;
+        if (source.Tags.Length > 0) Tags = source.Tags;
+        if (source.Bpm > 0) Bpm = source.Bpm;
+        if (source.Waveform.Length > 0) Waveform = source.Waveform;
+        if (DurationMs == 0) DurationMs = source.DurationMs;
+    }
     [JsonIgnore] public string Key => Id.Length > 0 ? Id : FilePath;
     private bool current;
     [JsonIgnore] public bool Current { get => current; set { if(current==value)return;current=value;PropertyChanged?.Invoke(this,new(nameof(Current))); } }
@@ -50,7 +83,7 @@ public sealed class Library
         File.WriteAllText(temp,JsonSerializer.Serialize(this));
         File.Move(temp,Store,true);
     }
-    public static Song Local(string path)
+    public static Song Local(string path, bool artwork = true)
     {
         var song=new Song { FilePath=Path.GetFullPath(path), Name=Path.GetFileNameWithoutExtension(path),Artist="Z komputera" };
         try
@@ -58,6 +91,9 @@ public sealed class Library
             using var tags=TagLib.File.Create(path);
             song.Name=tags.Tag.Title ?? song.Name;
             song.Artist=tags.Tag.FirstPerformer ?? song.Artist;
+            song.Genre=tags.Tag.FirstGenre ?? "";
+            song.DurationMs=(long)tags.Properties.Duration.TotalMilliseconds;
+            if (!artwork) return song;
             var bytes=tags.Tag.Pictures.FirstOrDefault()?.Data.Data;
             if(bytes is {Length: > 0 and < 12000000})
             {

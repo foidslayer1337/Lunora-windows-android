@@ -20,14 +20,16 @@
     <Geometry x:Key="ChevronIcon">M 7,3 L 14,10 L 7,17</Geometry>
     <Geometry x:Key="BackIcon">M 13,3 L 6,10 L 13,17</Geometry>
     <Geometry x:Key="PlusIcon">M 10,2 V 18 M 2,10 H 18</Geometry>
+    <Geometry x:Key="StatsIcon">M 2,18 V 12 M 8,18 V 3 M 14,18 V 8 M 20,18 V 1</Geometry>
     <DataTemplate x:Key="SongRow">
       <Grid MinHeight="48" Margin="4,0">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="5*"/><ColumnDefinition Width="3*"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="5*"/><ColumnDefinition Width="3*"/><ColumnDefinition Width="67"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
         <Button Style="{StaticResource IconAction}" Name="RowPlay" AutomationProperties.AutomationId="RowPlay" Width="34" Height="34" MinHeight="0" Padding="10" Click="RowPlayClick"
             AutomationProperties.Name="{Binding Name, StringFormat='Odtwórz {0}'}" ToolTip="Odtwórz"><Path  Name="RowGlyph" Width="12" Height="12" Stretch="Uniform" Data="{StaticResource PlayIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" IsHitTestVisible="False"/></Button>
         <TextBlock Name="TrackName" AutomationProperties.AutomationId="TrackName" Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" Margin="9,0,16,0"/>
         <TextBlock Grid.Column="2" Text="{Binding Artist}" Foreground="{StaticResource Muted}" Margin="0,0,8,0"/>
-        <Button Grid.Column="3" Name="RowOptions" AutomationProperties.AutomationId="RowOptions" Style="{StaticResource IconAction}" ToolTip="Opcje utworu" AutomationProperties.Name="Opcje utworu" Click="RowMenuClick"><Path  Width="17" Height="17" Stretch="Uniform" Data="{StaticResource MoreIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" IsHitTestVisible="False"/></Button>
+        <TextBlock Name="TrackDuration" AutomationProperties.AutomationId="TrackDuration" Grid.Column="3" Text="{Binding DurationText}" HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular" FontSize="13" Foreground="{StaticResource Muted}" Margin="0,0,10,0"/>
+        <Button Grid.Column="4" Name="RowOptions" AutomationProperties.AutomationId="RowOptions" Style="{StaticResource IconAction}" ToolTip="Opcje utworu" AutomationProperties.Name="Opcje utworu" Click="RowMenuClick"><Path  Width="17" Height="17" Stretch="Uniform" Data="{StaticResource MoreIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" IsHitTestVisible="False"/></Button>
       </Grid>
       <DataTemplate.Triggers><DataTrigger Binding="{Binding Current}" Value="True">
         <Setter TargetName="TrackName" Property="Foreground" Value="{StaticResource Mint}"/>
@@ -36,7 +38,7 @@
       </DataTrigger><DataTrigger Binding="{Binding Playing}" Value="True"><Setter TargetName="RowGlyph" Property="Data" Value="{StaticResource PauseIcon}"/><Setter TargetName="RowPlay" Property="ToolTip" Value="Wstrzymaj"/><Setter TargetName="RowPlay" Property="AutomationProperties.Name" Value="Wstrzymaj odtwarzanie"/></DataTrigger></DataTemplate.Triggers>
     </DataTemplate>
     <DataTemplate x:Key="PlaylistRow">
-      <Button Style="{StaticResource Quiet}" Padding="7,5" HorizontalContentAlignment="Stretch" Click="PlaylistClick"
+      <Button AutomationProperties.AutomationId="PlaylistCard" Style="{StaticResource Quiet}" Padding="7,5" HorizontalContentAlignment="Stretch" Click="PlaylistClick"
           AutomationProperties.Name="{Binding Name, StringFormat='Otwórz playlistę {0}'}">
         <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="48"/><ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="22"/></Grid.ColumnDefinitions>
           <Border Width="38" Height="38" CornerRadius="10" Background="#2D4032" HorizontalAlignment="Left"><Path  Width="20" Height="20" Stretch="Uniform" Data="{StaticResource DiscIcon}" Stroke="{StaticResource Mint}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False"/></Border>
@@ -62,7 +64,14 @@
           </Border>
           <StackPanel><Button Name="SearchTab" Style="{StaticResource Nav}" Click="PageClick" AutomationProperties.Name="Szukaj"><StackPanel Orientation="Horizontal"><Path  Width="18" Height="18" Stretch="Uniform" Data="{StaticResource SearchIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False"/><TextBlock Text="Szukaj" Margin="12,0,0,0"/></StackPanel></Button>
             <Button Name="LibraryTab" Style="{StaticResource Nav}" Click="PageClick" AutomationProperties.Name="Biblioteka"><StackPanel Orientation="Horizontal"><Path  Width="18" Height="18" Stretch="Uniform" Data="{StaticResource LibraryIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False"/><TextBlock Text="Biblioteka" Margin="12,0,0,0"/></StackPanel></Button>
-            <Button Name="PlayerTab" Style="{StaticResource Nav}" Click="PageClick" AutomationProperties.Name="Odtwarzacz"><StackPanel Orientation="Horizontal"><Path  Width="18" Height="18" Stretch="Uniform" Data="{StaticResource PlayerIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False"/><TextBlock Text="Odtwarzacz" Margin="12,0,0,0"/></StackPanel></Button></StackPanel>
+            <Button Name="PlayerTab" Style="{StaticResource Nav}" Click="PageClick" AutomationProperties.Name="Odtwarzacz"><StackPanel Orientation="Horizontal"><Path  Width="18" Height="18" Stretch="Uniform" Data="{StaticResource PlayerIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False"/><TextBlock Text="Odtwarzacz" Margin="12,0,0,0"/></StackPanel></Button>
+            <Button Name="StatsTab" Style="{StaticResource Nav}" Click="PageClick" AutomationProperties.Name="Statystyki">
+              <StackPanel Orientation="Horizontal">
+                <Path Width="18" Height="16" Stretch="Uniform" Data="{StaticResource StatsIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                <TextBlock Text="Statystyki" Margin="12,0,0,0"/>
+              </StackPanel>
+            </Button>
+          </StackPanel>
         </DockPanel>
       </Border>
       <Grid Grid.Column="1" Margin="24,22,24,12">
@@ -81,11 +90,18 @@
             </Grid>
           </Border>
           <Grid Grid.Row="1" Margin="0,20,0,0"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-            <DockPanel Margin="2,0,0,10"><TextBlock Name="SectionCount" DockPanel.Dock="Right" Foreground="{StaticResource Muted}" FontSize="12"/><TextBlock Name="SearchHeading" Text="Twoje playlisty" FontSize="20" FontWeight="SemiBold"/></DockPanel>
+            <DockPanel Margin="2,0,0,10">
+              <Button Name="FeedRefresh" DockPanel.Dock="Right" Content="Odśwież" Padding="14,5" Click="RefreshFeed" Visibility="Collapsed"/>
+              <Button Name="FeedBack" DockPanel.Dock="Right" Content="Dla Ciebie" Padding="14,5" Click="BackHome" Visibility="Collapsed"/>
+              <TextBlock Name="SectionCount" DockPanel.Dock="Right" Foreground="{StaticResource Muted}" FontSize="12" Margin="8,0,16,0"/>
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock Name="SearchHeading" Text="Dla Ciebie" FontSize="22" FontWeight="SemiBold"/>
+                <TextBlock Name="FeedNote" Margin="0,2,8,1" Foreground="{StaticResource Muted}" FontSize="13" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+            </DockPanel>
             <ListBox Name="Results" Grid.Row="1" Visibility="Collapsed" ItemTemplate="{StaticResource SongRow}" MouseDoubleClick="PlayRow" KeyDown="RowKey" SelectionChanged="CandidateChanged" AutomationProperties.Name="Wyniki SoundCloud"/>
-            <ListBox Name="HomeLists" Grid.Row="1" ItemTemplate="{StaticResource PlaylistRow}" KeyDown="ShelfKey" AutomationProperties.Name="Twoje playlisty"/>
             <Border Name="HomeEmpty" Grid.Row="1" Visibility="Collapsed" Background="#1D2521" BorderBrush="#333F37" BorderThickness="1" CornerRadius="12" Padding="16" VerticalAlignment="Top">
-              <DockPanel><Button DockPanel.Dock="Right" Content="Utwórz playlistę" Click="NewList"/><TextBlock Text="Brak zapisanych playlist" Foreground="{StaticResource Muted}" Margin="0,0,10,0"/></DockPanel>
+              <DockPanel><Button Name="StartLibrary" DockPanel.Dock="Right" Content="Utwórz playlistę" Click="StartLibraryClick"/><TextBlock Text="Dodaj utwory do playlisty, żeby odkrywać podobną muzykę." TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,10,0"/></DockPanel>
             </Border>
           </Grid>
         </Grid>
@@ -107,6 +123,53 @@
             <Expander Name="MissPanel" Grid.Row="1" Foreground="{StaticResource Muted}"><ListBox Name="Misses" MaxHeight="100" MouseDoubleClick="OpenOriginal"/></Expander>
           </Grid>
         </Grid>
+        <ScrollViewer Name="StatsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel>
+            <TextBlock Text="Statystyki" Style="{StaticResource Heading}" Margin="0,0,0,18"/>
+            <Border CornerRadius="19" BorderThickness="1" BorderBrush="#485D4B" Padding="25,20,20,22">
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.5">
+                  <GradientStop Color="#263A30" Offset="0"/>
+                  <GradientStop Color="#203126" Offset=".62"/>
+                  <GradientStop Color="#2E4638" Offset="1"/>
+                </LinearGradientBrush>
+              </Border.Background>
+              <Grid>
+                <Grid HorizontalAlignment="Right" Width="170" IsHitTestVisible="False" Opacity=".52">
+                  <Ellipse Height="132" Width="132" Stroke="#78B887" StrokeThickness="1.2"/>
+                  <Ellipse Height="112" Width="112" Stroke="#70A47B"/>
+                  <Ellipse Height="92" Width="92" Stroke="#649470"/>
+                  <Path Width="55" Height="42" Stretch="Uniform" Data="{StaticResource PlayerIcon}" Stroke="{StaticResource Mint}" StrokeThickness="4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                </Grid>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock Text="Czas słuchania" FontSize="17" FontWeight="SemiBold"/>
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Name="StatMinutes" Text="0" FontSize="54" FontWeight="SemiBold" Foreground="{StaticResource Mint}" Typography.NumeralAlignment="Tabular"/>
+                    <TextBlock Text="min" FontSize="23" Margin="9,0,0,11" VerticalAlignment="Bottom" Foreground="{StaticResource Mint}"/>
+                  </StackPanel>
+                  <TextBlock Name="StatTime" Foreground="{StaticResource Muted}" FontSize="13"/>
+                </StackPanel>
+              </Grid>
+            </Border>
+            <Border Background="#1E2822" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="17" Padding="22" Margin="0,14,0,0">
+              <DockPanel>
+                <Border DockPanel.Dock="Left" Width="105" Height="105" Background="#2C3F34" CornerRadius="13" Margin="0,0,21,0">
+                  <Grid>
+                    <Path Width="56" Height="56" Stretch="Uniform" Data="{StaticResource DiscIcon}" Stroke="{StaticResource Mint}" StrokeThickness="2.4"/>
+                    <Image Name="StatArt" Stretch="UniformToFill" Width="105" Height="105"><Image.Clip><RectangleGeometry Rect="0,0,105,105" RadiusX="13" RadiusY="13"/></Image.Clip></Image>
+                  </Grid>
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock Text="Najdłużej słuchany utwór" Foreground="{StaticResource Muted}" FontSize="13"/>
+                  <TextBlock Name="StatTrack" FontSize="23" FontWeight="SemiBold" Margin="0,3" TextWrapping="Wrap"/>
+                  <TextBlock Name="StatArtist" Foreground="{StaticResource Mint}" FontSize="15"/>
+                  <TextBlock Name="StatTrackTime" Margin="0,7,0,0" Foreground="{StaticResource Muted}" FontSize="13" TextWrapping="Wrap"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+            <TextBlock Name="StatNotice" Margin="2,14,0,0" Foreground="{StaticResource Muted}" FontSize="13" TextWrapping="Wrap"/>
+          </StackPanel>
+        </ScrollViewer>
         <ScrollViewer Name="PlayerPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel><TextBlock Text="Odtwarzacz" Style="{StaticResource Heading}" Margin="0,0,0,14"/>
             <Border Background="#223028" CornerRadius="14" BorderBrush="#38483C" BorderThickness="1" Padding="14">

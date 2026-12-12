@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Globalization;
 namespace Lunora;
 
 public sealed record StreamInfo(string Url,string Image,string UserAgent,string Referer);
@@ -66,10 +67,43 @@ public sealed class Catalog
             using var meta=JsonDocument.Parse(await Http.GetStringAsync("https://open.spotify.com/oembed?url=https://open.spotify.com/track/"+match.Groups[1].Value,ct));
             query=Text(meta.RootElement,"title");
         }
-        using var doc=await Extract(["--flat-playlist","--","scsearch12:"+query],ct);
+        if (string.IsNullOrWhiteSpace(query)) return [];
+        return await Metadata("search", Uri.EscapeDataString(query.Trim()), ct);
+    }
+
+    internal Task<List<Song>> Batch(IEnumerable<string> ids, bool related, CancellationToken ct)
+    {
+        var selected = ids.Where(id => Regex.IsMatch(id, "^[0-9]{1,16}$"))
+            .Distinct().Take(related ? 3 : 16).ToArray();
+        return selected.Length == 0 ? Task.FromResult(new List<Song>())
+            : Metadata(related ? "discovery" : "tracks", string.Join(",",selected), ct);
+    }
+
+    private async Task<List<Song>> Metadata(string mode, string value, CancellationToken ct)
+    {
+        var directory = Path.Combine(AppContext.BaseDirectory, "catalog");
+        using var doc = await Extract(["--plugin-dirs",directory,"--flat-playlist","--",
+            $"lunora:{mode}:{value}"],ct).ConfigureAwait(false);
         return doc.RootElement.GetProperty("entries").EnumerateArray().Where(e=>e.ValueKind==JsonValueKind.Object)
-            .Select(e=>new Song{Id=e.GetProperty("id").ToString(),Name=Text(e,"title"),Artist=Text(e,"uploader"),Image=Image(e)})
-            .Where(s=>Regex.IsMatch(s.Id,@"^\d{1,16}$")).ToList();
+            .Select(ReadSong).Where(s=>Regex.IsMatch(s.Id,"^[0-9]{1,16}$") && s.Name.Length>0).ToList();
+    }
+
+    private static Song ReadSong(JsonElement entry)
+    {
+        static double Number(JsonElement e, string key) =>
+            e.TryGetProperty(key, out var item) && double.TryParse(item.ToString(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var value) && double.IsFinite(value) ? value : 0;
+        var bpm = Number(entry, "lunora_bpm");
+        return new Song
+        {
+            Id = Text(entry,"id"), Name = Text(entry,"title"), Artist = Text(entry,"uploader"),
+            Image = Image(entry), DurationMs = (long)Math.Round(Number(entry,"duration")*1000),
+            Genre = Text(entry,"lunora_genre"), Seed = Text(entry,"lunora_seed"),
+            Waveform = Text(entry,"lunora_wave"), Bpm = bpm is >= 35 and <= 300 ? bpm : 0,
+            Tags = entry.TryGetProperty("lunora_tags", out var tags) && tags.ValueKind == JsonValueKind.Array
+                ? tags.EnumerateArray().Where(t => t.ValueKind == JsonValueKind.String)
+                    .Take(18).Select(t => t.GetString()!).ToArray() : []
+        };
     }
     public async Task<StreamInfo> Resolve(Song song, CancellationToken ct)
     {
