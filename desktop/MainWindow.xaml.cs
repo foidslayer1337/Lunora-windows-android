@@ -37,8 +37,10 @@ public partial class MainWindow : Window
     private Song? systemSong;
     private bool showHome = true;
     private SystemMediaTransportControls? system;
-    private bool ready,seeking,settingPreset,updatingSeek;
-    private int dragged=-1;
+    private bool ready,seeking,updatingSeek;
+    private int dragged=-1, selectedBand;
+    private static readonly string[] BandNames = ["60 Hz","150 Hz","400 Hz","1 kHz","2,4 kHz","15 kHz"];
+    private static readonly Brush EqAccent = new SolidColorBrush(Color.FromRgb(117,244,186));
     private int lastAudibleVolume=75;
     private Point miniStart;
     private readonly Dictionary<string,double[]> defaults=new(){["Płasko"]=[0,0,0,0,0,0],["Bas"]=[6,4,1,0,-1,0],["Wokal"]=[-3,-2,2,4,3,0],["Hip-hop"]=[5,3,-2,1,-1,4]};
@@ -48,8 +50,9 @@ public partial class MainWindow : Window
         SourceInitialized += (_,_) => { int dark=1; DwmSetWindowAttribute(new WindowInteropHelper(this).Handle,20,ref dark,sizeof(int)); };
         discovery = new Discovery(catalog);
         audio=new(catalog,library,Dispatcher);audio.Changed+=Refresh;audio.Message+=s=>Status.Text=s;
+        if (library.Gains.Length != 6) library.Gains = new double[6];
         Volume.Value=library.Volume;EqOn.IsChecked=library.Eq;RefreshPresets();
-        foreach(string hz in new[]{"60 Hz","150 Hz","400 Hz","1 kHz","2,4 kHz","15 kHz"})Bands.Children.Add(new TextBlock{Text=hz,HorizontalAlignment=HorizontalAlignment.Center,FontSize=12});
+        foreach(string hz in BandNames)Bands.Children.Add(new TextBlock{Text=hz,HorizontalAlignment=HorizontalAlignment.Center,FontSize=12});
         AttachMenu(Results); AttachMenu(Tracks); ready=true;UpdateVolumeButton();
         Query.TextChanged += (_,_) => {
             RunSearch.IsEnabled = Query.Text.Trim().Length > 0;
@@ -565,27 +568,71 @@ public partial class MainWindow : Window
             system.PlaybackPositionChangeRequested+=(_,e)=>Dispatcher.InvokeAsync(()=>{if(ready)audio.Seek((long)e.RequestedPlaybackPosition.TotalMilliseconds);});
         }catch(System.Runtime.InteropServices.COMException){system=null;}
     }
-    private void EqChanged(object s,RoutedEventArgs e){if(!ready)return;library.Eq=EqOn.IsChecked==true;audio.Equalize();library.Save();DrawCurve();}
+    private void EqChanged(object s,RoutedEventArgs e)
+    {
+        if (!ready) return;
+        library.Eq = EqOn.IsChecked == true;
+        CommitEq();
+    }
+    private void CommitEq()
+    {
+        audio.Equalize();
+        library.Save();
+        DrawCurve();
+    }
     private void RefreshPresets()
     {
-        settingPreset=true;
-        Preset.ItemsSource=new[]{"Ręcznie"}.Concat(defaults.Keys).Concat(library.Presets.Keys).ToArray();
-        Preset.SelectedItem=library.Presets.Concat(defaults).FirstOrDefault(p=>p.Value.SequenceEqual(library.Gains)).Key??"Ręcznie";
-        settingPreset=false;
+        PresetButtons.Children.Clear();
+        foreach (var (name,values) in defaults.Concat(library.Presets))
+        {
+            if (values.Length != 6) continue;
+            var button = new Button { Content = name, Tag = values, Margin = new Thickness(0,0,7,6),
+                MaxWidth = 210, ToolTip = name, Padding = new Thickness(14,5,14,5), MinHeight = 32 };
+            if (defaults.ContainsKey(name))
+                AutomationProperties.SetAutomationId(button, "EqPreset" + PresetButtons.Children.Count);
+            button.Click += (_,_) =>
+            {
+                library.Gains = values.ToArray();
+                library.Eq = true;
+                EqOn.IsChecked = true;
+                EqValue.Text = name;
+                CommitEq();
+            };
+            PresetButtons.Children.Add(button);
+        }
+        MarkPreset();
     }
-    private void PresetChanged(object s,SelectionChangedEventArgs e)
+    private void MarkPreset()
     {
-        if(!ready||settingPreset||Preset.SelectedItem is not string name)return;
-        if(defaults.TryGetValue(name,out var v)||library.Presets.TryGetValue(name,out v)){library.Gains=v.ToArray();library.Eq=true;EqOn.IsChecked=true;audio.Equalize();library.Save();DrawCurve();}
+        foreach (Button button in PresetButtons.Children)
+        {
+            bool active = ((double[])button.Tag).SequenceEqual(library.Gains);
+            button.Style = active ? (Style)FindResource("Primary") : (Style)FindResource(typeof(Button));
+        }
     }
-    private void SavePreset(object s,RoutedEventArgs e){if(Prompt("Zapisz preset","Nazwa ustawienia") is {} name){if(defaults.ContainsKey(name)||name=="Ręcznie")name+=" (własny)";library.Presets[name]=library.Gains.ToArray();RefreshPresets();Preset.SelectedItem=name;library.Save();}}
-    private void ResetEq(object s,RoutedEventArgs e){Preset.SelectedIndex=0;Preset.SelectedItem="Płasko";}
+    private void SavePreset(object s,RoutedEventArgs e)
+    {
+        if (Prompt("Zapisz preset","Nazwa ustawienia") is not {} name) return;
+        if (defaults.ContainsKey(name) || name == "Ręcznie") name += " (własny)";
+        library.Presets[name] = library.Gains.ToArray();
+        RefreshPresets();
+        EqValue.Text = name;
+        library.Save();
+    }
+    private void ResetEq(object s,RoutedEventArgs e)
+    {
+        library.Gains = new double[6];
+        EqValue.Text = "0 dB";
+        CommitEq();
+    }
     private void EqSize(object s,SizeChangedEventArgs e){if(ready)DrawCurve();}
     private Point BandPoint(int i)=>new(EqCanvas.ActualWidth*(i+.5)/6,8+(12-library.Gains[i])*(EqCanvas.ActualHeight-16)/24);
     private void DrawCurve()
     {
+        EqCanvas.IsEnabled = library.Eq;
+        MarkPreset();
         if(EqCanvas.ActualWidth<30)return;
-        EqCanvas.Children.Clear();var ink=(Brush)FindResource("Mint");double h=EqCanvas.ActualHeight;
+        EqCanvas.Children.Clear();var ink=EqAccent;double h=EqCanvas.ActualHeight;
         var grid=(Brush)FindResource("Line");
         EqCanvas.Children.Add(new Line{X1=0,X2=EqCanvas.ActualWidth,Y1=h/2,Y2=h/2,Stroke=grid});
         for(int i=0;i<6;i++){var pt=BandPoint(i);EqCanvas.Children.Add(new Line{X1=pt.X,X2=pt.X,Y1=6,Y2=h-6,Stroke=grid,StrokeThickness=1});}
@@ -599,16 +646,55 @@ public partial class MainWindow : Window
         area.Segments.Add(new LineSegment(new(BandPoint(0).X,h),false));
         EqCanvas.Children.Add(new System.Windows.Shapes.Path{Data=fill,Fill=(Brush)FindResource("EqualizerFill")});
         EqCanvas.Children.Add(new System.Windows.Shapes.Path{Data=geometry,Stroke=ink,StrokeThickness=3});
-        for(int i=0;i<6;i++){var pt=BandPoint(i);var dot=new Ellipse{Width=12,Height=12,Fill=ink,Stroke=grid,StrokeThickness=1.5};Canvas.SetLeft(dot,pt.X-6);Canvas.SetTop(dot,pt.Y-6);EqCanvas.Children.Add(dot);}
-        EqCanvas.Opacity=library.Eq?1:.5;
+        for(int i=0;i<6;i++)
+        {
+            var pt=BandPoint(i);
+            bool active=EqCanvas.IsKeyboardFocused && selectedBand==i;
+            double size=active ? 16 : 12;
+            var dot=new Ellipse { Width=size, Height=size, Fill=Brushes.White,
+                Stroke=ink, StrokeThickness=active ? 3 : 1, IsHitTestVisible=false };
+            Canvas.SetLeft(dot,pt.X-size/2);
+            Canvas.SetTop(dot,pt.Y-size/2);
+            EqCanvas.Children.Add(dot);
+        }
+        Bands.Opacity=EqCanvas.Opacity=library.Eq ? 1 : .42;
     }
-    private void EqDown(object s,MouseButtonEventArgs e){if(!ready)return;dragged=Math.Clamp((int)Math.Round(e.GetPosition(EqCanvas).X*6/Math.Max(1,EqCanvas.ActualWidth)-.5),0,5);EqCanvas.CaptureMouse();ChangeBand(e.GetPosition(EqCanvas).Y);}
-    private void EqMove(object s,MouseEventArgs e){if(dragged>=0)ChangeBand(e.GetPosition(EqCanvas).Y);}
-    private void ChangeBand(double y)
+    private void EqFocus(object s,KeyboardFocusChangedEventArgs e) => DrawCurve();
+    private void EqDown(object s,MouseButtonEventArgs e)
     {
-        double gain=Math.Clamp(Math.Round(12-(y-8)*24/(EqCanvas.ActualHeight-16)),-12,12);
-        if(library.Eq && library.Gains[dragged]==gain)return;
-        library.Gains[dragged]=gain;library.Eq=true;EqOn.IsChecked=true;Preset.SelectedIndex=0;audio.Equalize();DrawCurve();
+        if (!ready || !library.Eq) return;
+        var point=e.GetPosition(EqCanvas);
+        selectedBand=dragged=Math.Clamp((int)(point.X*6/EqCanvas.ActualWidth),0,5);
+        EqCanvas.Focus();
+        EqCanvas.CaptureMouse();
+        ChangeBand(point.Y);
+    }
+    private void EqMove(object s,MouseEventArgs e)
+    {
+        if (dragged>=0) ChangeBand(e.GetPosition(EqCanvas).Y);
+    }
+    private void ChangeBand(double y) =>
+        AdjustBand(Math.Floor(12.5-(y-8)*24/(EqCanvas.ActualHeight-16)));
+    private void AdjustBand(double gain)
+    {
+        gain=Math.Clamp(gain,-12,12);
+        EqValue.Text=$"{BandNames[selectedBand]} · {gain:+0;-0;0} dB";
+        if (library.Gains[selectedBand]!=gain)
+        {
+            library.Gains[selectedBand]=gain;
+            audio.Equalize();
+        }
+        DrawCurve();
+    }
+    private void EqKey(object s,KeyEventArgs e)
+    {
+        if (!library.Eq) return;
+        if (e.Key is Key.Left or Key.Right)
+            selectedBand=Math.Clamp(selectedBand+(e.Key==Key.Right?1:-1),0,5);
+        else if (e.Key is not (Key.Up or Key.Down)) return;
+        AdjustBand(library.Gains[selectedBand]+(e.Key==Key.Up?1:e.Key==Key.Down?-1:0));
+        if (e.Key is Key.Up or Key.Down) library.Save();
+        e.Handled=true;
     }
     private void EqUp(object s,MouseButtonEventArgs e){if(EqCanvas.IsMouseCaptured)EqCanvas.ReleaseMouseCapture();}
     private void EqLost(object s,MouseEventArgs e){if(dragged>=0){dragged=-1;library.Save();}}

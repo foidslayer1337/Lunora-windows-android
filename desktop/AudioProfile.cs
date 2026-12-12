@@ -9,6 +9,16 @@ internal static class AudioProfile
     internal const string IsoBands = "--no-equalizer-vlcfreqs";
     private const double UnityDb = 12.04119982656; // VLC 3 single pass scales dry audio by 0.25.
 
+    // Android assigns each hardware band to the closest control in log frequency.
+    internal static int Nearest(double hz)
+    {
+        int closest = 0;
+        for (int i = 1; i < Frequencies.Length; i++)
+            if (Math.Abs(Math.Log(hz / Frequencies[i])) < Math.Abs(Math.Log(hz / Frequencies[closest])))
+                closest = i;
+        return closest;
+    }
+
     internal static void Apply(MediaPlayer player, bool enabled, double[] gains)
     {
         if (!enabled || gains.Length != Frequencies.Length || gains.All(g => g == 0))
@@ -23,22 +33,12 @@ internal static class AudioProfile
         {
             // BandFrequency() always reports VLC's default table, even in ISO mode.
             double hz = 31.25 * (1 << (int)i);
-            int hi = Array.FindIndex(Frequencies, f => f >= hz);
-            double gain;
-            if (hi < 0) gain = gains[^1];
-            else if (hi == 0) gain = gains[0];
-            else
-            {
-                double mix = Math.Log(hz / Frequencies[hi-1]) /
-                             Math.Log((double)Frequencies[hi] / Frequencies[hi-1]);
-                gain = gains[hi-1] + mix * (gains[hi] - gains[hi-1]);
-            }
-            gain = Math.Clamp(gain, -12, 12);
+            double gain = Math.Clamp(gains[Nearest(hz)], -12, 12);
             boost = Math.Max(boost, gain);
             eq.SetAmp((float)gain, i);
         }
-        // Leave headroom for positive gains and the overlap of adjacent octaves.
-        eq.SetPreamp((float)(UnityDb - boost - Math.Min(1.5, boost * .2)));
+        // Use the phone's software playback headroom, without an extra level cut.
+        eq.SetPreamp((float)(UnityDb - boost));
         player.SetEqualizer(eq);
     }
 }

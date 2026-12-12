@@ -40,14 +40,21 @@ try
         return Math.Sqrt(pcm.Skip(rate / 2).Take(rate / 2).Average(x => (double)x * x));
     }
 
+    int[] expected = [0,0,1,2,2,3,4,4,5,5];
+    for (int i = 0; i < expected.Length; ++i)
+        if (AudioProfile.Nearest(31.25 * (1 << i)) != expected[i])
+            throw new Exception("Mapping differs from Android");
     var off = Measure(false, 0,0,0,-6,0,0);
     var flat = Measure(true, 0,0,0,0,0,0);
     var cut = Measure(true, 0,0,0,-6,0,0);
     var bass = Measure(true, -6,0,0,0,0,0);
+    var bassPreset = Measure(true, 6,4,1,0,-1,0);
+    Console.WriteLine($"Mobile bass preset, 1 kHz RMS: {bassPreset:F0}");
+    if (bassPreset/off < .46 || bassPreset/off > .56) throw new Exception("Unexpected bass preset headroom");
     var boost = Measure(true, 0,0,0,12,0,0);
     Console.WriteLine($"1 kHz RMS: off {off:F0}, reset {flat:F0}, -6 dB {cut:F0}, bass cut {bass:F0}, boost {boost:F0}");
     if (off < 8200 || off > 8700 || Math.Abs(flat/off-1) > .01 ||
-        cut/off < .35 || cut/off > .6 || Math.Abs(bass/off-1) > .04 ||
-        boost/off < .75 || boost/off > 1.05) throw new Exception("EQ response outside tolerance");
+        cut/off < .47 || cut/off > .54 || Math.Abs(bass/off-1) > .04 ||
+        boost/off < .97 || boost/off > 1.05) throw new Exception("EQ response outside tolerance");
 }
 finally { File.Delete(path); }

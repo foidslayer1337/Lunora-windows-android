@@ -30,5 +30,7 @@ scale trough { background:alpha(white,.15); border:0; border-radius:10px; min-he
 scale highlight, switch:checked { background:#8feaca; border:0; border-radius:15px; }
 scale highlight { margin:0; min-height:2px; min-width:2px; }
 scale slider { background:#effffb; box-shadow:0 1px 5px alpha(black,.3); border:0; }
-.graph scale trough { min-width:10px; }
-.graph scale slider { min-width:19px; min-height:19px; }
+.graph { background:linear-gradient(125deg,#1c4037,#1b2b2c 60%,#172428); padding:20px; }
+.graph button.selected { background:#75f4ba; border-color:#a2ffda; color:#103127; }
+.graph .accent { color:#75f4ba; font-weight:700; font-feature-settings:"tnum"; }
+.graph flowboxchild { padding:0; }

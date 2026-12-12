@@ -197,9 +197,16 @@ pad.remove_probe(probe)
 p.stop()
 print("PASS rapid skip, stale EOS and late lookup, 1 kHz RMS flat/cut/reset",flat,cut,reset)
 w.show_page("eq")
-w.presets.set_selected(2)
-assert w.enabled.get_active()
-w.bands[3].set_value(-4)
+click(w.body,"Bas")
+assert w.enabled.get_active() and lib.state["eq"]==[6,4,1,0,-1,0]
+assert abs(p.headroom.get_property("volume")-10**(-6/20))<.001
+width, height = w.eq_graph.get_width(),w.eq_graph.get_height()
+assert width > 200 and height > 100
+w.eq_drag.emit("drag-begin",width*3.5/6,10+15*(height-20)/24)
+w.eq_drag.emit("drag-end",0.,0.)
+assert lib.state["eq"][3]==-3
+w.eq_keys.emit("key-pressed",main.Gdk.KEY_Down,0,main.Gdk.ModifierType(0))
+assert w.eq_value.get_text()=="1 kHz · -4 dB"
 assert p.eq.get_child_by_index(3).get_property("gain")==-4
 w.enabled.set_active(False)
 assert p.eq.get_child_by_index(3).get_property("gain")==0
@@ -209,9 +216,11 @@ enter("Trening")
 assert lib.state["presets"]["Trening"][3]==-4
 click(w.body,"Wyzeruj")
 assert not any(lib.state["eq"])
-w.presets.set_selected(len(main.PRESETS)+1)
+assert not w.enabled.get_active()
+click(w.body,"Trening")
 assert p.eq.get_child_by_index(3).get_property("gain")==-4
-print("PASS EQ presets")
+assert w.enabled.get_active()
+print("PASS mobile EQ, graph input, keyboard, reset, bypass and saved presets")
 w.show_page("lists")
 click(w.tools,"Nowa playlista")
 enter("A")

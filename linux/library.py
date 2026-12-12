@@ -8,9 +8,9 @@ from pathlib import Path
 DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share") / "lunora"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home()/".cache") / "lunora"
 BANDS = [60, 150, 400, 1000, 2400, 15000]
-PRESETS = {"Neutralny": [0]*6, "Głęboki bas": [7, 5, 1, 0, 1, 2],
-           "Wokal": [-2, -1, 2, 4, 3, 0], "Hip-hop": [5, 4, -1, 1, 2, 4],
-           "Elektronika": [5, 3, -2, 0, 3, 5], "Rock": [4, 2, -1, -2, 2, 4]}
+PRESETS = {"Płasko": [0]*6, "Bas": [6,4,1,0,-1,0], "Wokal": [-3,-2,2,4,3,0],
+           "Hip-hop": [5,3,-2,1,-1,4], "Głęboki bas": [7,5,1,0,1,2],
+           "Elektronika": [5,3,-2,0,3,5], "Rock": [4,2,-1,-2,2,4]}
 
 
 def save(path, data):
@@ -28,9 +28,17 @@ def clock(seconds):
 class Library:
     def __init__(self, path=DATA/"library.json"):
         self.path = path
-        self.state = dict(lists=[], stats={}, volume=.75, enabled=False, eq=[0]*6, presets={})
+        self.state = dict(lists=[], stats={}, volume=.75, enabled=True, eq=[0]*6, presets={})
         if path.exists():
             self.state.update(json.loads(path.read_text(encoding="utf-8")))
+        # A custom preset on a previous version could use a new built-in name.
+        custom = self.state["presets"]
+        for key in list(custom):
+            if key in PRESETS:
+                name = key + " (własny)"
+                while name in custom:
+                    name += " +"
+                custom[name] = custom.pop(key)
         self.lists = self.state["lists"]
         self.stats = self.state["stats"]
         self.pending = 0

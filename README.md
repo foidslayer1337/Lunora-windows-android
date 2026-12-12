@@ -8,8 +8,8 @@ A lightweight music player for iOS, Android, Windows and Linux. Play local files
 | --- | --- | --- |
 | iOS / iPadOS 15+ | [Unsigned IPA](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/ios-v2.2.1/Lunora-iOS-2.2.1-unsigned.ipa) | [Sign and install the app](#ios) using your Apple account. |
 | Android | [APK](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.2.1/Lunora.apk) | Install over your existing version. If the signatures differ, keep the old app and follow the [migration guide](#android). |
-| Windows x64 | [ZIP](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v2.2.2/Lunora-Windows-2.2.2-x64.zip) | Extract the entire folder and run `Lunora.exe`. |
-| Linux x86_64 | [Flatpak](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v2.2.2/Lunora-Linux-2.2.2-x86_64.flatpak) | Open in your software manager or [install from the terminal](#linux). |
+| Windows x64 | [ZIP](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v2.2.3/Lunora-Windows-2.2.3-x64.zip) | Extract the entire folder and run `Lunora.exe`. |
+| Linux x86_64 | [Flatpak](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v2.2.3/Lunora-Linux-2.2.3-x86_64.flatpak) | Open in your software manager or [install from the terminal](#linux). |
 
 [All current releases](https://github.com/foidslayer1337/Lunora-windows-android/releases) · The app interface is in Polish.
 
@@ -18,7 +18,7 @@ A lightweight music player for iOS, Android, Windows and Linux. Play local files
 - **Search** by title or artist, or paste a public Spotify track link.
 - **Playlists** support reordering, shuffle and public Spotify links. Lunora uses the Spotify preview to find matching tracks on SoundCloud. The preview may omit some tracks. You can retry missing matches. Spotify provides metadata only.
 - **For You** recommends tracks based on your playlists, related recordings, genre, tags, tempo and dynamics when available.
-- **Equalizer** offers six bands from 60 Hz to 15 kHz and custom presets.
+- **Equalizer** offers six bands from 60 Hz to 15 kHz and custom presets. On Windows and Linux, drag a point or focus the graph and use Left/Right to select a band and Up/Down to adjust it by 1 dB. The first four presets match Android. Switch the EQ off to compare without losing your settings.
 - **Listening stats** show your total listening time and your top track by time played on each device.
 
 Track availability depends on the provider and your region. Changes to the public catalog or preview pages may affect search and imports.
@@ -56,7 +56,7 @@ Run these commands in the directory containing the downloaded bundle. Flatpak an
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 flatpak install --user flathub org.gnome.Platform//50
-flatpak install --user --bundle ./Lunora-Linux-2.2.2-x86_64.flatpak
+flatpak install --user --bundle ./Lunora-Linux-2.2.3-x86_64.flatpak
 flatpak run io.github.foidslayer1337.Lunora
 ```
 

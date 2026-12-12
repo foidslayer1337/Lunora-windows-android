@@ -85,7 +85,9 @@ class Player:
         self.bands = [self.eq.get_child_by_index(i) for i in range(len(BANDS))]
         for band, freq in zip(self.bands, BANDS):
             band.set_property("freq", freq)
-            band.set_property("bandwidth", freq*.8)
+            # Like the phone's software EQ, use shelves at the edges and Q=1 peaks.
+            band.set_property("type", 1 if freq == BANDS[0] else 2 if freq == BANDS[-1] else 0)
+            band.set_property("bandwidth", freq)
         self.pipe.set_property("audio-filter", self.filters)
         self.ramp = None
         self.equalize()
@@ -115,11 +117,11 @@ class Player:
         if not self.ready:
             self.apply_bands(self.target)
         elif self.ramp is None:
-            self.ramp = GLib.timeout_add(12, self.ramp_step)
+            self.ramp = GLib.timeout_add(16, self.ramp_step)
 
     def ramp_step(self):
         values = [b.get_property("gain") for b in self.bands]
-        gains = [v + max(-1.5, min(1.5, t-v)) for v, t in zip(values, self.target)]
+        gains = [t if abs(t-v) <= .1 else v + .6*(t-v) for v, t in zip(values, self.target)]
         self.apply_bands(gains)
         if gains == self.target:
             self.ramp = None
@@ -128,11 +130,7 @@ class Player:
 
     def apply_bands(self, gains):
         # Reduce gain before boosting bands and restore it only after cuts.
-        # Nearby filters overlap most when several adjacent bands are raised.
-        positive = [0.] + [max(0., g) for g in gains] + [0.]
-        peak = max(g + .2*(left+right) for left, g, right in
-                   zip(positive, positive[1:], positive[2:]))
-        factor = 10 ** (-peak/20)
+        factor = 10 ** (-max(0., *gains)/20)
         old = self.headroom.get_property("volume")
         if factor < old:
             self.headroom.set_property("volume", factor)

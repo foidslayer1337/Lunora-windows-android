@@ -20,7 +20,8 @@ public sealed class Playback : IDisposable
     private CancellationTokenSource? active, warm;
     private string? warmKey;
     private long warmedAt;
-    private readonly DispatcherTimer eqTimer = new() { Interval = TimeSpan.FromMilliseconds(55) };
+    private readonly DispatcherTimer eqTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly double[] liveGains = new double[6];
     private bool started, failed, disposed;
     private List<Song> queue = [];
     private int index = -1;
@@ -42,7 +43,7 @@ public sealed class Playback : IDisposable
         this.library = library;
         library.Volume = Math.Clamp(library.Volume, 0, 100);
         this.dispatcher = dispatcher;
-        eqTimer.Tick += (_, _) => ApplyProfile();
+        eqTimer.Tick += (_, _) => ApplyProfile(smooth: true);
     }
     public void Start(IReadOnlyList<Song> songs, int pos, Playlist? owner)
     {
@@ -249,13 +250,26 @@ public sealed class Playback : IDisposable
     public static readonly int[] Frequencies = AudioProfile.Frequencies;
     public void Equalize()
     {
-        // Coalesce drag events so VLC doesn't reconfigure the filter per mouse move.
-        if (player != null && !eqTimer.IsEnabled) eqTimer.Start();
+        if (player == null) return;
+        if (!Playing) ApplyProfile();
+        else if (!eqTimer.IsEnabled) eqTimer.Start();
     }
-    private void ApplyProfile()
+    private void ApplyProfile(bool smooth = false)
     {
-        eqTimer.Stop();
-        if (player != null) AudioProfile.Apply(player, library.Eq, library.Gains);
+        bool settled = true;
+        for (int i = 0; i < liveGains.Length; ++i)
+        {
+            double target = library.Eq ? Math.Clamp(library.Gains[i], -12, 12) : 0;
+            double delta = target - liveGains[i];
+            if (smooth && Math.Abs(delta) > .1)
+            {
+                liveGains[i] += .6 * delta;
+                settled = false;
+            }
+            else liveGains[i] = target;
+        }
+        if (settled || player == null) eqTimer.Stop();
+        if (player != null) AudioProfile.Apply(player, true, liveGains);
     }
     public void Dispose()
     {

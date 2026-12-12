@@ -178,16 +178,28 @@
                   <Button Name="AddCurrentButton" Click="AddCurrent" Content="Dodaj do playlisty" Padding="10,3" MinHeight="26" FontSize="12" HorizontalAlignment="Left"/></StackPanel>
               </DockPanel>
             </Border>
-            <Border Background="#1D2520" CornerRadius="14" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="16" Margin="0,12,0,0">
+            <Border CornerRadius="21" BorderBrush="#32D7FFEE" BorderThickness="1" Padding="19,15" Margin="0,12,0,0">
+              <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#1C3831" Offset="0"/><GradientStop Color="#1B2827" Offset=".55"/><GradientStop Color="#162121" Offset="1"/>
+              </LinearGradientBrush></Border.Background>
               <StackPanel>
-                <DockPanel><CheckBox DockPanel.Dock="Right" Name="EqOn" Content="Włączony" Click="EqChanged"/><TextBlock Text="Korektor dźwięku" FontSize="20" FontWeight="SemiBold"/></DockPanel>
-                <WrapPanel Margin="0,12,0,10"><ComboBox Name="Preset" MinWidth="125" AutomationProperties.Name="Ustawienie korektora" SelectionChanged="PresetChanged"/>
-                  <Button Content="Zapisz preset" Margin="7,0" Click="SavePreset"/><Button Content="Wyzeruj" Style="{StaticResource Quiet}" Click="ResetEq"/></WrapPanel>
-                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="118"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                  <Grid Margin="0,4,0,4"><TextBlock Text="+12 dB" VerticalAlignment="Top" FontSize="10" Foreground="{StaticResource Muted}"/><TextBlock Text="0 dB" FontSize="10" Foreground="{StaticResource Muted}"/><TextBlock Text="−12 dB" FontSize="10" VerticalAlignment="Bottom" Foreground="{StaticResource Muted}"/></Grid>
-                  <Canvas Grid.Column="1" Name="EqCanvas" Background="Transparent" SizeChanged="EqSize" MouseLeftButtonDown="EqDown" MouseMove="EqMove" MouseLeftButtonUp="EqUp" LostMouseCapture="EqLost"/>
-                  <UniformGrid Grid.Column="1" Grid.Row="1" Name="Bands" Columns="6" Margin="0,4,0,0"/>
-                </Grid>
+                <DockPanel><CheckBox DockPanel.Dock="Right" Name="EqOn" AutomationProperties.Name="Korektor dźwięku" Click="EqChanged"/>
+                  <TextBlock Text="Korektor dźwięku" FontSize="20" FontWeight="SemiBold"/></DockPanel>
+                <WrapPanel Name="PresetButtons" Margin="0,10,0,2"/>
+                <DockPanel Margin="0,0,0,2">
+                  <TextBlock DockPanel.Dock="Right" Name="EqValue" Text="0 dB" Foreground="#75F4BA" FontWeight="SemiBold"/>
+                  <TextBlock Text="+12 dB" FontSize="11" Foreground="{StaticResource Muted}"/>
+                </DockPanel>
+                <Canvas Name="EqCanvas" Background="Transparent" Height="155" Focusable="True" Cursor="Hand"
+                    AutomationProperties.Name="Pasmo korektora. Strzałki w lewo i w prawo wybierają pasmo, w górę i w dół zmieniają poziom."
+                    SizeChanged="EqSize" MouseLeftButtonDown="EqDown" MouseMove="EqMove" MouseLeftButtonUp="EqUp"
+                    LostMouseCapture="EqLost" KeyDown="EqKey" GotKeyboardFocus="EqFocus" LostKeyboardFocus="EqFocus"/>
+                <UniformGrid Name="Bands" Columns="6" Margin="0,1,0,0"/>
+                <TextBlock Text="−12 dB" FontSize="11" Foreground="{StaticResource Muted}" Margin="0,3,0,6"/>
+                <DockPanel LastChildFill="False">
+                  <Button DockPanel.Dock="Right" Content="Wyzeruj" Name="ResetEqButton" Style="{StaticResource Quiet}" Click="ResetEq"/>
+                  <Button Content="＋  Zapisz preset" Click="SavePreset"/>
+                </DockPanel>
               </StackPanel>
             </Border>
           </StackPanel>

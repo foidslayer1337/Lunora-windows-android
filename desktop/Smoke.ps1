@@ -122,6 +122,15 @@ try {
     $state=$switch.Current.ToggleState
     $switch.Toggle()
     Wait-Until { $switch.Current.ToggleState -ne $state } 'Equalizer switch did not change'
+    Click-Id 'EqPreset1'
+    Wait-Until { $switch.Current.ToggleState -eq 'On' -and (Find-Control $root 'EqValue').Current.Name -eq 'Bas' } 'Bass preset did not enable the EQ'
+    if ($fixture) {
+        $gains = (Get-Content -Raw $library | ConvertFrom-Json).Gains
+        if (($gains -join ',') -ne '6,4,1,0,-1,0') { throw 'Bass differs from mobile' }
+    }
+    Click-Id 'ResetEqButton'
+    Wait-Until { (Find-Control $root 'EqValue').Current.Name -eq '0 dB' } 'EQ reset failed'
+    Write-Output 'PASS phone preset, re-enable and reset during playback.'
     Click-Id 'LibraryTab'
     if ($fixture) {
         Click-Id 'PlaylistCard'
