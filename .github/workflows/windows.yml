@@ -52,7 +52,7 @@ jobs:
           $existing = gh release list --json tagName --limit 100 --jq '.[].tagName'
           if ($LASTEXITCODE -ne 0) { throw 'Unable to list releases' }
           if ($existing -notcontains $tag) {
-            gh release create $tag --target $env:GITHUB_SHA --title "Lunora $version · Windows x64" --draft --notes "Wypakuj cały ZIP i uruchom Lunora.exe. Biblioteka z poprzedniej wersji wczyta się automatycznie. Wydanie zawiera polecenia Dla Ciebie, długości utworów i statystyki słuchania."
+            gh release create $tag --target $env:GITHUB_SHA --title "Lunora $version · Windows x64" --draft --notes "Extract the entire ZIP and run Lunora.exe. The app loads your existing Windows library automatically. This version adds personalized recommendations, track lengths and listening statistics."
             if ($LASTEXITCODE -ne 0) { throw 'Unable to create release' }
           }
           gh release upload $tag $zip --clobber

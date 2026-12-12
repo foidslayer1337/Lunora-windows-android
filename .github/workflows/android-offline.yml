@@ -55,7 +55,7 @@ jobs:
         run: |
           tag="android-v$VERSION"
           if ! gh release view "$tag" > /dev/null 2>&1; then
-            gh release create "$tag" --target "$BUILD_SHA" --title "Lunora $VERSION · Android" --notes "Wydanie Android" --draft
+            gh release create "$tag" --target "$BUILD_SHA" --title "Lunora $VERSION · Android" --notes "Android release" --draft
           fi
           gh release upload "$tag" out/Lunora.apk out/Lunora-Android-USB.zip out/Lunora-podpis.sha256 --clobber
           gh release edit "$tag" --draft=false --notes-file tools/android-update/release-note.md

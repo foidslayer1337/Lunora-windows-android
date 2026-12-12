@@ -114,7 +114,7 @@ jobs:
             cmp "$RUNNER_TEMP/lunora-certificate/Lunora-podpis.sha256" out/Lunora-podpis.sha256 || { echo "Brakuje dotychczasowego podpisu Androida. Publikacja zatrzymana."; exit 1; }
           fi
           if ! gh release view "$tag" > /dev/null 2>&1; then
-            gh release create "$tag" --target "$GITHUB_SHA" --title "Lunora $version · Android" --notes "Dla Ciebie dobiera nagrania według stylu i brzmienia. Zakładka Statystyki pokazuje czas słuchania i ulubiony utwór. Pakiet USB służy do jednorazowego przeniesienia playlist ze starszego APK. Samodzielny plik Lunora.apk pojawia się po skonfigurowaniu stałego podpisu." --draft
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Lunora $version · Android" --notes "The For You feed uses genre and sound similarity. Listening stats show time played and your favorite track. Use the USB package to migrate playlists from an older APK. A standalone APK requires a consistent signing certificate." --draft
           fi
           gh release upload "$tag" out/* --clobber
           gh release edit "$tag" --draft=false

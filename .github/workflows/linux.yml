@@ -41,7 +41,7 @@ jobs:
           file=Lunora-Linux-2.2.1-x86_64.flatpak
           sha256sum "$file" > "$file.sha256"
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Lunora 2.2.1 · Linux x86_64" --notes "Pobierz plik .flatpak i otwórz go w menedżerze oprogramowania. [Instrukcja instalacji](https://github.com/$GITHUB_REPOSITORY#linux). Pierwsza instalacja może pobrać współdzielone środowisko GNOME 50. Wersja z GTK 4, GStreamerem, playlistami, poleceniami, statystykami i sterowaniem MPRIS."
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Lunora 2.2.1 · Linux x86_64" --notes "Open the .flatpak file in your software manager or follow the [installation instructions](https://github.com/foidslayer1337/Lunora-windows-android#linux). The first installation may download the shared GNOME 50 runtime. This native GTK 4 and GStreamer player includes playlists, recommendations, listening stats and MPRIS desktop controls."
             gh release upload "$tag" "$file" "$file.sha256"
             gh release edit "$tag" --draft=false --latest=false
           elif [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true ]; then

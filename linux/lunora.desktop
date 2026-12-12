@@ -2,7 +2,6 @@
 Type=Application
 Name=Lunora
 Comment=Music player for SoundCloud and local files
-Comment[pl]=Odtwarzacz muzyki z SoundCloud i plików lokalnych
 Icon=io.github.foidslayer1337.Lunora
 Exec=lunora %F
 Terminal=false

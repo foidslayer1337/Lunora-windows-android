@@ -1,5 +1,5 @@
-**Lunora.apk** to aktualizacja dla telefonu, na którym jest już „Lunora Mobile” z tym podpisem. Otwórz APK na telefonie, żeby zachować playlisty i statystyki.
+**Install or update** with **Lunora.apk**. If your phone already has Lunora Mobile with the same signing certificate, install the APK over it to keep your playlists and listening history.
 
-Przy przejściu ze starszej „Lunory” pobranej z GitHuba wypakuj **Lunora-Android-USB.zip** na Windowsie. Zostaw poprzednią aplikację na telefonie, podłącz go z włączonym debugowaniem USB i uruchom **Instaluj-Lunore.cmd**. Po przeniesieniu sprawdź Bibliotekę w „Lunora Mobile”. Kolejne wydania możesz instalować bez kabla.
+**Moving from the older GitHub build?** Keep the old app installed. Extract **Lunora-Android-USB.zip** on Windows, connect the phone with USB debugging enabled and run **Instaluj-Lunore.cmd**. Check your playlists in Lunora Mobile before removing the old app. Future updates only need the APK.
 
-„Dla Ciebie” dobiera utwory według stylu, tempa i dynamiki. „Statystyki” pokazują czas słuchania od aktualizacji i utwór z najdłuższym odsłuchem.
+The For You feed uses genre, tempo and dynamics. Listening stats show your total listening time and the track you have spent the most time playing.
