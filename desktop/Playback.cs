@@ -12,24 +12,16 @@ public sealed class Playback : IDisposable
     private readonly Lazy<Task<LibVLC>> engine = new(() => Task.Run(() =>
     {
         Core.Initialize();
-        return new LibVLC("--no-video", "--no-spu", "--no-video-title-show", "--network-caching=350",
+        return new LibVLC(AudioProfile.IsoBands, "--no-video", "--no-spu", "--no-video-title-show", "--network-caching=350",
             "--prefetch-buffer-size=128", "--prefetch-read-size=16384", "--adaptive-maxbuffer=8000");
     }));
     private MediaPlayer? player;
     private Task retiring = Task.CompletedTask;
     private CancellationTokenSource? active, warm;
     private string? warmKey;
-    private StreamInfo? warmStream;
     private long warmedAt;
-    private Standby? standby;
-    private sealed class Standby(string key, StreamInfo stream, MediaPlayer player)
-    {
-        internal readonly string Key = key;
-        internal readonly StreamInfo Stream = stream;
-        internal readonly MediaPlayer Player = player;
-        internal bool Ready;
-    }
-    private bool equalizerApplied, started, failed, disposed;
+    private readonly DispatcherTimer eqTimer = new() { Interval = TimeSpan.FromMilliseconds(55) };
+    private bool started, failed, disposed;
     private List<Song> queue = [];
     private int index = -1;
     public Playlist? Owner { get; private set; }
@@ -48,7 +40,9 @@ public sealed class Playback : IDisposable
     {
         this.catalog = catalog;
         this.library = library;
+        library.Volume = Math.Clamp(library.Volume, 0, 100);
         this.dispatcher = dispatcher;
+        eqTimer.Tick += (_, _) => ApplyProfile();
     }
     public void Start(IReadOnlyList<Song> songs, int pos, Playlist? owner)
     {
@@ -97,19 +91,19 @@ public sealed class Playback : IDisposable
         PrepareNext();Changed?.Invoke();
     }
     public void Skip(int step) => Select(index + step);
-    private void Release(MediaPlayer previous)
+    private void RetirePlayer()
     {
-        // The native input thread can still be closing its HTTP connection.
-        var release = Task.Run(previous.Dispose);
-        retiring = retiring.IsCompleted ? release : Task.WhenAll(retiring, release);
-    }
-    private void RetirePlayer(bool handoff = false)
-    {
+        eqTimer.Stop();
         if (player is not {} previous) return;
         Stats.Stop();
         player = null;
-        if (handoff && previous.IsPlaying) previous.SetPause(true);
-        Release(previous);
+        // Never start another audio output until Stop has flushed the old one.
+        // Closing a network input may block, so do it off the dispatcher.
+        retiring = Task.Run(() =>
+        {
+            try { previous.Stop(); }
+            finally { previous.Dispose(); }
+        });
     }
     private static Media OpenMedia(LibVLC vlc, Song song, StreamInfo info)
     {
@@ -125,37 +119,31 @@ public sealed class Playback : IDisposable
         var song = queue[pos];
         var run = new CancellationTokenSource();
         var ct = run.Token;
-        var prepared = standby?.Key == song.Key && standby.Ready && Environment.TickCount64 - warmedAt < 220_000 ? standby : null;
-        if (prepared != null) standby = null;
         // Join the lookup before releasing its speculative listener.
-        var address = prepared == null ? catalog.Resolve(song, ct) : Task.FromResult(prepared.Stream);
+        var address = catalog.Resolve(song, ct);
         active?.Cancel(); active?.Dispose(); active = run;
         DropWarm();
         if (Current != null) { Current.Playing = false; Current.Current = false; }
-        RetirePlayer(handoff: prepared != null);
-        index = pos; Current = song; Wanted = true; failed = started = false; equalizerApplied = false;
+        RetirePlayer();
+        index = pos; Current = song; Wanted = true; failed = started = false;
         song.Current = true; song.Playing = true;
         var decoder = engine.Value;
         Changed?.Invoke();
-        Message?.Invoke(prepared == null && song.Id.Length > 0 ? "Łączenie z SoundCloud…" : "");
+        Message?.Invoke(!address.IsCompletedSuccessfully && song.Id.Length > 0 ? "Łączenie z SoundCloud…" : "");
         try
         {
             var info = await address;
             ct.ThrowIfCancellationRequested();
             var vlc = await decoder;
-            if (prepared == null) await retiring;
+            await retiring;
             ct.ThrowIfCancellationRequested();
             if (info.Image.Length > 0) song.Image = info.Image;
-            var current = prepared?.Player ?? new MediaPlayer(vlc);
+            using var media = OpenMedia(vlc, song, info);
+            var current = new MediaPlayer(vlc);
             player = current;
-            if (prepared == null)
-            {
-                using var media = OpenMedia(vlc, song, info);
-                current.Media = media;
-            }
-            else started = true;
+            current.Media = media;
             current.Volume = library.Volume;
-            void Notify(Action fn) => dispatcher.BeginInvoke(new Action(() => { if (!disposed && player == current) fn(); }));
+            void Notify(Action fn) => dispatcher.BeginInvoke(new Action(() => { if (!disposed && !ct.IsCancellationRequested && ReferenceEquals(player, current)) fn(); }));
             current.EndReached += (_, _) => Notify(() =>
             {
                 Stats.Progress(song, Duration, Environment.TickCount64);
@@ -165,6 +153,8 @@ public sealed class Playback : IDisposable
             });
             current.Playing += (_, _) => Notify(() =>
             {
+                // Some VLC outputs only accept the volume once the device opens.
+                if (current.Volume != library.Volume) current.Volume = library.Volume;
                 if (!Wanted) current.SetPause(true);
                 else { Stats.Resume(Position, Environment.TickCount64); Message?.Invoke(""); PrepareNext(); }
                 Changed?.Invoke();
@@ -193,7 +183,7 @@ public sealed class Playback : IDisposable
                 if (mayRetry && Wanted && song.Id.Length > 0) Select(index, false);
                 else Fail("Nie udało się odtworzyć nagrania.");
             });
-            Equalize();
+            ApplyProfile();
             if (Wanted) StartPrepared();
             Changed?.Invoke();
         }
@@ -202,7 +192,7 @@ public sealed class Playback : IDisposable
     }
     private void Fail(string message)
     {
-        Stats.Stop();
+        RetirePlayer();
         failed = true; Wanted = false;
         DropWarm();
         if (Current != null) Current.Playing = false;
@@ -220,53 +210,20 @@ public sealed class Playback : IDisposable
     private void DropWarm()
     {
         warm?.Cancel();
-        warm = null; warmKey = null; warmStream = null;
-        DiscardStandby();
-    }
-    private void DiscardStandby()
-    {
-        if (standby == null) return;
-        var previous = standby;
-        standby = null;
-        Release(previous.Player);
-    }
-    private async void PrimeNext(Song song, StreamInfo info)
-    {
-        if (standby != null || !Wanted || !CanNext || !Playing || Position < 2500 || queue[index + 1].Key != song.Key) return;
-        // Only the next queued stream can open, after the listener has stayed on this track.
-        // VLC pauses at the start; its regular small input buffers also apply here.
-        Standby? slot = null;
-        try
-        {
-            var vlc = await engine.Value;
-            using var media = OpenMedia(vlc, song, info);
-            media.AddOption(":start-paused");
-            slot = standby = new Standby(song.Key, info, new MediaPlayer(vlc));
-            void Post(Action fn) => dispatcher.BeginInvoke(new Action(() => { if (!disposed && standby == slot) fn(); }));
-            slot.Player.Paused += (_, _) => Post(() => slot.Ready = true);
-            slot.Player.EncounteredError += (_, _) => Post(DiscardStandby);
-            if (!slot.Player.Play(media)) { DiscardStandby(); return; }
-            await Task.Delay(3000);
-            if (standby == slot && !slot.Ready) DiscardStandby();
-        }
-        catch (Exception) { if (slot != null && standby == slot) DiscardStandby(); }
+        warm = null; warmKey = null;
     }
     private async void Warm(Song? song)
     {
         if (disposed) return;
         if (song == null || song.Id.Length == 0) { DropWarm(); return; }
-        if (warmKey == song.Key && Environment.TickCount64 - warmedAt < 220_000)
-        {
-            if (warmStream != null) PrimeNext(song, warmStream);
-            return;
-        }
+        if (warmKey == song.Key && Environment.TickCount64 - warmedAt < 220_000) return;
         DropWarm();
         var run = new CancellationTokenSource();
         warm = run; warmKey = song.Key; warmedAt = Environment.TickCount64;
         try
         {
-            var stream = await catalog.Resolve(song, run.Token);
-            if (warm == run) { warmStream = stream; PrimeNext(song, stream); }
+            // Resolve the URL only. Even a start-paused decoder can emit audio.
+            await catalog.Resolve(song, run.Token);
         }
         catch (Exception) { if (warm == run) warmKey = null; }
         finally { if (warm == run) warm = null; run.Dispose(); }
@@ -289,25 +246,16 @@ public sealed class Playback : IDisposable
         player!.Time = target;
     }
     public void SetVolume(int v) { library.Volume = Math.Clamp(v, 0, 100); if (player != null) player.Volume = library.Volume; }
-    public static readonly int[] Frequencies=[60,150,400,1000,2400,15000];
+    public static readonly int[] Frequencies = AudioProfile.Frequencies;
     public void Equalize()
     {
-        if(player==null)return;
-        if(!library.Eq || library.Gains.All(v=>v==0)){
-            if(equalizerApplied){using var neutral=new Equalizer();neutral.SetPreamp(0);player.SetEqualizer(neutral);equalizerApplied=false;}
-            return;
-        }
-        using var eq=new Equalizer();
-        eq.SetPreamp((float)-Math.Max(0,library.Gains.Max()));
-        for(uint i=0;i<eq.BandCount;i++){
-            double hz=eq.BandFrequency(i);int hi=Array.FindIndex(Frequencies,x=>x>=hz);
-            double gain;
-            if(hi<=0)gain=library.Gains[hi==0?0:5];
-            else{double mix=Math.Log(hz/Frequencies[hi-1])/Math.Log((double)Frequencies[hi]/Frequencies[hi-1]);gain=library.Gains[hi-1]+mix*(library.Gains[hi]-library.Gains[hi-1]);}
-            eq.SetAmp((float)gain,i);
-        }
-        player.SetEqualizer(eq);
-        equalizerApplied=true;
+        // Coalesce drag events so VLC doesn't reconfigure the filter per mouse move.
+        if (player != null && !eqTimer.IsEnabled) eqTimer.Start();
+    }
+    private void ApplyProfile()
+    {
+        eqTimer.Stop();
+        if (player != null) AudioProfile.Apply(player, library.Eq, library.Gains);
     }
     public void Dispose()
     {

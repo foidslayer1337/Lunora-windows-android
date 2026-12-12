@@ -35,12 +35,12 @@ def sleep(seconds):
     wait(lambda: time.monotonic() >= until)
 
 
-def sound(name, length):
+def sound(name, length, hz=440):
     path = CACHE/name
     path.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(path), "w") as wav:
         wav.setparams((1,2,44100,0,"NONE",""))
-        wav.writeframes(b"".join(struct.pack("<h",int(9000*math.sin(i*440*math.tau/44100)))
+        wav.writeframes(b"".join(struct.pack("<h",int(9000*math.sin(i*hz*math.tau/44100)))
                                 for i in range(int(length*44100))))
     return str(path)
 
@@ -98,7 +98,7 @@ for key, nav in w.nav.items():
     assert w.page == key
     sleep(.1)
 print("PASS navigation")
-a,b = sound("alpha.wav",6),sound("beta.wav",4)
+a,b = sound("alpha.wav",6),sound("beta.wav",4,1000)
 w.open_files([a,b])
 wait(lambda: p.position > .5)
 assert 5.9 < p.duration < 6.1 and len(w.results)==2
@@ -140,6 +140,62 @@ wait(lambda: p.index==1 and p.position>.1)
 dbus("Stop")
 assert not p.active and not p.ready
 print("PASS MPRIS bus controls and metadata")
+
+# Queue an old EOS without running the main loop, then rapidly change selection.
+# Only the final 1 kHz file should reach the filter. Inspect actual float PCM.
+p.start(w.results, 0)
+wait(lambda:p.position>.1)
+p.bus.post(Gst.Message.new_eos(p.pipe))
+p.skip(1)
+p.skip(-1)
+wait(lambda:p.position>.2)
+assert p.index==0 and p.active
+p.stop()
+original_lookup = p.lookup
+late = []
+p.lookup = lambda key, cb: late.append(cb)
+p.start(w.results, 0)
+p.lookup = original_lookup
+samples = []
+def collect(pad, info):
+    buf = info.get_buffer()
+    data = buf.extract_dup(0, buf.get_size())
+    samples.extend(memoryview(data).cast("f"))
+    return Gst.PadProbeReturn.OK
+
+pad = p.eq.get_static_pad("src")
+probe = pad.add_probe(Gst.PadProbeType.BUFFER, collect)
+p.skip(1)
+late[0]((w.results[0]["id"], {}))
+wait(lambda:len(samples)>16000)
+def measure():
+    block = samples[-12000:]
+    rms = math.sqrt(sum(x*x for x in block)/len(block))
+    crossings = sum(x<0<=y for x,y in zip(block,block[1:]))
+    return rms, crossings
+flat, crossings = measure()
+assert 245 <= crossings <= 255 and .18 < flat < .21, (crossings,flat)
+lib.state.update(enabled=True,eq=[0,0,0,-6,0,0])
+p.equalize()
+wait(lambda:p.ramp is None)
+samples.clear()
+wait(lambda:len(samples)>16000)
+cut,_ = measure()
+assert .46 < cut/flat < .54, (cut,flat)
+lib.state.update(eq=[12]*6)
+p.equalize()
+wait(lambda:p.ramp is None)
+assert p.headroom.get_property("volume")<.26
+lib.state.update(enabled=False,eq=[0]*6)
+p.equalize()
+wait(lambda:p.ramp is None)
+samples.clear()
+wait(lambda:len(samples)>16000)
+reset,_ = measure()
+assert abs(reset/flat-1)<.01 and abs(p.pipe.get_property("volume")-.42)<.001
+pad.remove_probe(probe)
+p.stop()
+print("PASS rapid skip, stale EOS and late lookup, 1 kHz RMS flat/cut/reset",flat,cut,reset)
 w.show_page("eq")
 w.presets.set_selected(2)
 assert w.enabled.get_active()

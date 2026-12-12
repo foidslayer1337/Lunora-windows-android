@@ -586,11 +586,13 @@ class Window(Gtk.ApplicationWindow):
 
         def enable(switch, _):
             state["enabled"] = switch.get_active()
+            if self.busy:
+                return
             self.player.equalize()
             self.lib.commit()
 
         def manual(scale, i, caption):
-            state["eq"][i] = int(scale.get_value())
+            state["eq"][i] = round(scale.get_value())
             caption.set_text(f"{state['eq'][i]:+} dB")
             if not self.busy:
                 presets.set_selected(0)

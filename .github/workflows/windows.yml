@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - name: Measure decoded audio with and without EQ
+        run: dotnet run --project desktop/tests/AudioCheck.csproj -c Release
       - name: Publish self-contained x64 player
         run: dotnet publish desktop/Lunora.csproj -c Release -r win-x64 --self-contained true -o package/Lunora -p:DebugType=None -p:DebugSymbols=false
       - name: Package verified SoundCloud resolver
@@ -52,7 +54,7 @@ jobs:
           $existing = gh release list --json tagName --limit 100 --jq '.[].tagName'
           if ($LASTEXITCODE -ne 0) { throw 'Unable to list releases' }
           if ($existing -notcontains $tag) {
-            gh release create $tag --target $env:GITHUB_SHA --title "Lunora $version · Windows x64" --draft --notes "Extract the entire ZIP and run Lunora.exe. The app loads your existing Windows library automatically. This version adds personalized recommendations, track lengths and listening statistics."
+            gh release create $tag --target $env:GITHUB_SHA --title "Lunora $version · Windows x64" --draft --notes "Extract the entire ZIP and run Lunora.exe. The app loads your existing Windows library automatically. This version corrects equalizer levels, restores the original volume when EQ is disabled and prevents overlapping playback during track changes."
             if ($LASTEXITCODE -ne 0) { throw 'Unable to create release' }
           }
           gh release upload $tag $zip --clobber

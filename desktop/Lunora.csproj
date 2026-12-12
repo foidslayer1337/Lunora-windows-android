@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>Lunora</AssemblyName>
-    <Version>2.2.1</Version>
+    <Version>2.2.2</Version>
     <ApplicationIcon>Lunora.ico</ApplicationIcon>
   </PropertyGroup>
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
@@ -16,6 +16,8 @@
     <VlcWindowsArm64Enabled>false</VlcWindowsArm64Enabled>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="tests/**/*.cs" />
+    <InternalsVisibleTo Include="AudioCheck" />
     <Resource Include="Assets/Studio.jpg" />
     <Content Include="../app/src/main/assets/catalog/lunora_catalog.py"
              Link="catalog/lunora/yt_dlp_plugins/extractor/lunora_catalog.py"

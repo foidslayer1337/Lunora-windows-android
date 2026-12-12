@@ -73,10 +73,21 @@ class Player:
         self.pipe.set_property("flags", 2 | 16 | 256)
         self.pipe.set_property("buffer-duration", 5 * Gst.SECOND)
         self.pipe.set_property("buffer-size", 256 * 1024)
-        self.pipe.set_property("volume", library.state["volume"])
-        self.eq = Gst.ElementFactory.make("equalizer-nbands")
+        self.volume(library.state["volume"])
+        # Keep the EQ in floating point. A fixed rate keeps the 15 kHz band below
+        # Nyquist even for low-rate sources. Headroom is independent of the UI volume.
+        self.filters = Gst.parse_bin_from_description(
+            "audioconvert ! audioresample ! audio/x-raw,format=F32LE,rate=48000 ! "
+            "volume name=headroom ! equalizer-nbands name=eq ! audioconvert", True)
+        self.headroom = self.filters.get_by_name("headroom")
+        self.eq = self.filters.get_by_name("eq")
         self.eq.set_property("num-bands", len(BANDS))
-        self.pipe.set_property("audio-filter", self.eq)
+        self.bands = [self.eq.get_child_by_index(i) for i in range(len(BANDS))]
+        for band, freq in zip(self.bands, BANDS):
+            band.set_property("freq", freq)
+            band.set_property("bandwidth", freq*.8)
+        self.pipe.set_property("audio-filter", self.filters)
+        self.ramp = None
         self.equalize()
         self.pipe.connect("source-setup", self.setup)
         self.bus = self.pipe.get_bus()
@@ -96,11 +107,40 @@ class Player:
             source.set_property("extra-headers", h)
 
     def equalize(self):
-        for i, freq in enumerate(BANDS):
-            band = self.eq.get_child_by_index(i)
-            band.set_property("freq", freq)
-            band.set_property("bandwidth", freq*.8)
-            band.set_property("gain", self.lib.state["eq"][i] if self.lib.state["enabled"] else 0)
+        state = self.lib.state
+        self.target = [max(-12., min(12., g)) if state["enabled"] else 0.
+                       for g in state["eq"]]
+        if len(self.target) != len(BANDS):
+            self.target = [0.] * len(BANDS)
+        if not self.ready:
+            self.apply_bands(self.target)
+        elif self.ramp is None:
+            self.ramp = GLib.timeout_add(12, self.ramp_step)
+
+    def ramp_step(self):
+        values = [b.get_property("gain") for b in self.bands]
+        gains = [v + max(-1.5, min(1.5, t-v)) for v, t in zip(values, self.target)]
+        self.apply_bands(gains)
+        if gains == self.target:
+            self.ramp = None
+            return False
+        return True
+
+    def apply_bands(self, gains):
+        # Reduce gain before boosting bands and restore it only after cuts.
+        # Nearby filters overlap most when several adjacent bands are raised.
+        positive = [0.] + [max(0., g) for g in gains] + [0.]
+        peak = max(g + .2*(left+right) for left, g, right in
+                   zip(positive, positive[1:], positive[2:]))
+        factor = 10 ** (-peak/20)
+        old = self.headroom.get_property("volume")
+        if factor < old:
+            self.headroom.set_property("volume", factor)
+        for band, gain in zip(self.bands, gains):
+            if band.get_property("gain") != gain:
+                band.set_property("gain", gain)
+        if factor > old:
+            self.headroom.set_property("volume", factor)
 
     def volume(self, value):
         self.lib.state["volume"] = min(1., max(0., value))
@@ -131,11 +171,17 @@ class Player:
         background(lambda: catalog.resolve(key), done, done)
 
     def stop(self):
-        self.tick()
+        self.tick(warm=False)
         self.generation += 1
         self.active = self.ready = self.buffering = False
         self.position = 0
+        if self.ramp is not None:
+            GLib.source_remove(self.ramp)
+            self.ramp = None
+        # Drain pending EOS, buffering and error messages before reusing playbin.
+        self.bus.set_flushing(True)
         self.pipe.set_state(Gst.State.NULL)
+        self.headers = {}
         self.lib.reset()
         if self.lib.pending:
             self.lib.commit()
@@ -160,6 +206,9 @@ class Player:
                 self.failed()
                 return
             uri, self.headers = result
+            self.bus.set_flushing(False)
+            self.equalize()
+            self.volume(self.lib.state["volume"])
             self.pipe.set_property("uri", uri)
             self.ready = True
             self.notice("")
@@ -172,7 +221,7 @@ class Player:
         self.changed()
 
     def failed(self):
-        if self.song["id"].isdigit() and not self.retry and self.ready:
+        if self.active and self.song["id"].isdigit() and not self.retry and self.ready:
             self.cache.pop(self.song["id"], None)
             self.start(self.queue, self.index, retry=True)
             return
@@ -213,7 +262,7 @@ class Player:
             return
         if msg.type == Gst.MessageType.ERROR:
             self.failed()
-        elif msg.type == Gst.MessageType.EOS:
+        elif msg.type == Gst.MessageType.EOS and self.active:
             if self.index+1 < len(self.queue):
                 self.skip(1)
             else:
@@ -232,14 +281,14 @@ class Player:
                 self.song["duration"] = self.duration
                 self.changed()
 
-    def tick(self):
+    def tick(self, warm=True):
         if not self.ready or self.buffering or not self.active:
             return
         ok, pos = self.pipe.query_position(Gst.Format.TIME)
         if ok and pos >= 0:
             self.position = pos/Gst.SECOND
             self.lib.tick(self.song, self.position)
-            if not self.warmed and self.index+1 < len(self.queue) and self.position > 1 and (
+            if warm and not self.warmed and self.index+1 < len(self.queue) and self.position > 1 and (
                     0 < self.duration <= 215 or 0 < self.duration-self.position < 35):
                 self.warmed = True
                 self.lookup(self.queue[self.index+1]["id"])

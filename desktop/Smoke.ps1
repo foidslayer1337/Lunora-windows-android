@@ -99,6 +99,17 @@ try {
     Wait-Until { (Find-Control $root 'MiniTitle').Current.Name -eq 'First' } 'Previous selected the wrong track'
     Click-Id 'Next'
     Wait-Until { (Find-Control $root 'MiniTitle').Current.Name -eq 'Second' } 'Next selected the wrong track'
+    for ($i=0; $i -lt 3; $i++) {
+        Click-Id 'Prev'
+        Wait-Until { (Find-Control $root 'Next').Current.IsEnabled } 'Next unavailable after previous'
+        Click-Id 'Next'
+        Wait-Until { (Find-Control $root 'Prev').Current.IsEnabled } 'Previous unavailable after next'
+    }
+    Wait-Until {
+        (Find-Control $root 'MiniTitle').Current.Name -eq 'Second' -and
+        (Find-Control $root 'Clock').Current.Name -match '^0:0[2-9] / 0:30'
+    } 'Rapid skips left the wrong track playing or the decoder stopped'
+    Write-Output 'PASS rapid previous/next and continued playback of the final selection.'
     $volume=(Find-Control $root 'Volume').GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)
     $before=$volume.Current.Value
     Click-Id 'Mute'
