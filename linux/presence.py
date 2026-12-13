@@ -119,7 +119,19 @@ class Presence:
             track = self.desired
             if not track or track[0]!=app_id:
                 if sent:
-                    publish(pipe, None)
+                    nonce = publish(pipe, None)
+                    # Allow Discord to acknowledge the clear before disconnecting.
+                    limit = time.monotonic()+1
+                    while time.monotonic() < limit and not self.stop.is_set():
+                        if not select.select([pipe], [], [], .2)[0]:
+                            continue
+                        op, data = receive(pipe)
+                        if op==3:
+                            send(pipe, 4, data)
+                        elif op==2:
+                            break
+                        elif op==1 and isinstance(reply := json.loads(data), dict) and reply.get("nonce")==nonce:
+                            break
                 return
             now = time.monotonic()
             if deadline and now>deadline:
