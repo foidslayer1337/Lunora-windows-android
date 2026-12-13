@@ -9,6 +9,7 @@ import catalog
 from library import Library, PRESETS, clock
 from player import Player, background, local_song
 from mpris import Mpris
+from presence import Presence, valid_id
 
 APP = "io.github.foidslayer1337.Lunora"
 ROOT = Path(__file__).parent
@@ -60,6 +61,7 @@ class Window(Gtk.ApplicationWindow):
     def __init__(self, app, lib):
         super().__init__(application=app, title="Lunora", default_width=1080, default_height=720)
         self.lib = lib
+        self.discord = Presence()
         self.player = Player(lib, self.changed, self.notice)
         self.page = self.selected = self.importing = self.current_art = None
         self.request_id = 0
@@ -106,6 +108,7 @@ class Window(Gtk.ApplicationWindow):
         self.last_stats = 0
 
     def close_player(self, *_):
+        self.discord.close()
         self.importing = None
         self.request_id += 1
         self.player.stop()
@@ -176,12 +179,14 @@ class Window(Gtk.ApplicationWindow):
             else:
                 row.remove_css_class("current")
         self.end.set_text(clock(p.duration))
+        self.sync_presence()
         if self.remote:
             self.remote.notify()
 
     def tick(self):
         p = self.player
         p.tick()
+        self.sync_presence()
         self.pos.set_text(clock(p.position))
         self.progress.set_value(1000*p.position/p.duration if p.duration else 0)
         if self.page == "stats" and time.monotonic()-self.last_stats >= 1:
@@ -269,6 +274,7 @@ class Window(Gtk.ApplicationWindow):
             self.library(playlist)
         elif page == "eq":
             self.equalizer()
+            self.playback_settings()
         elif page == "stats":
             self.heading.set_text("Statystyki")
             self.minutes = label("", "title")
@@ -570,6 +576,69 @@ class Window(Gtk.ApplicationWindow):
                 self.notice(f"Pominięto {len(paths)-len(songs)} nieobsługiwanych plików.")
         self.notice("Czytam pliki…")
         background(read, done, self.error)
+
+    def sync_presence(self):
+        p, state = self.player, self.lib.state
+        playing = p.ready and p.active and not p.buffering and p.position > 0
+        self.discord.update(state["discord_id"] if state["discord_enabled"] else "",
+                            p.song if playing else None, p.position, p.duration)
+        if self.page == "eq" and hasattr(self, "discord_status"):
+            if state["discord_enabled"]:
+                self.discord_status.set_text(self.discord.status if playing else "Włącz odtwarzanie")
+            self.stream_label.set_text(p.format or "Brak aktywnego strumienia")
+
+    def playback_settings(self):
+        state = self.lib.state
+        self.saver = Gtk.Switch(active=state["saver"], valign=Gtk.Align.CENTER)
+        quality = label("", "bold", True)
+        self.stream_label = label(self.player.format or "Brak aktywnego strumienia", "accent")
+        self.discord_id = Gtk.Entry(placeholder_text="Application ID", text=state["discord_id"],
+                                    max_length=20, hexpand=True)
+        self.share = Gtk.Switch(active=state["discord_enabled"], valign=Gtk.Align.CENTER)
+        self.discord_status = label("Udostępnianie wyłączone", "accent")
+
+        def quality_changed(*args):
+            saving = self.saver.get_active()
+            quality.set_text("Oszczędna · cel 96 kb/s" if saving else "Najwyższa dostępna jakość")
+            if saving != state["saver"]:
+                state["saver"] = saving
+                self.player.warmed = False
+                self.lib.commit()
+
+        def apply(*args):
+            value = self.discord_id.get_text().strip()
+            if args and not self.share.get_active():
+                state["discord_enabled"] = False
+                self.discord_status.set_text("Udostępnianie wyłączone")
+            elif not valid_id(value) and (value or args):
+                self.share.set_active(state["discord_enabled"])
+                self.discord_status.set_text("Wklej numeryczne Application ID (17–20 cyfr).")
+                return
+            else:
+                state["discord_id"] = value
+                state["discord_enabled"] = bool(value) and self.share.get_active()
+                if not value:
+                    self.share.set_active(False)
+                self.discord_status.set_text("ID zapisane" if value else "Udostępnianie wyłączone")
+            self.lib.commit()
+            self.sync_presence()
+
+        def hint(text):
+            return Gtk.Label(label=text, xalign=0, wrap=True, max_width_chars=65, css_classes=["muted"])
+
+        quality_changed()
+        self.saver.connect("notify::active", quality_changed)
+        self.share.connect("notify::active", apply)
+        link = Gtk.LinkButton.new_with_label("https://discord.com/developers/applications","Portal Discord ↗")
+        self.body.append(box(label("Ustawienia", "headline"),
+            box(quality,label("Oszczędzaj dane"),self.saver),self.stream_label,
+            hint("Zmiana jakości od następnego uruchomienia utworu."),
+            box(label("Discord Rich Presence","bold",True), label("Udostępniaj"),self.share),
+            hint("Pokaż tytuł, wykonawcę i czas odtwarzania na swoim profilu Discord."),
+            box(self.discord_id,button("Zapisz ID",apply),link),
+            hint("W portalu wybierz New Application, utwórz Lunorę, skopiuj Application ID z General Information i wklej powyżej. Włącz udostępnianie. Uruchom Discord przed Lunorą."),
+            self.discord_status,vertical=True,style="graph"))
+        self.sync_presence()
 
     def equalizer(self):
         self.heading.set_text("Korektor dźwięku")

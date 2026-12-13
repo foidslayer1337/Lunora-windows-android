@@ -99,16 +99,25 @@ def match(row, candidates):
     return max(valid, key=lambda x: x[0])[1] if valid else None
 
 
-def resolve(key):
+def resolve(key, saver=False):
     if not re.fullmatch("[0-9]{1,16}", key):
         raise ValueError("Błędny identyfikator.")
     audio = "bestaudio[format_id!=download][ext~='^(m4a|aac|mp3|opus|ogg|webm|mp4)$']"
     info = extract("--no-playlist", "-f", audio+"[format_id!*=preview]/"+audio,
-                   "--format-sort-force", "-S", "abr:96,tbr:96,+size,proto", "--",
+                   "--format-sort-force", "-S", "abr:96,tbr:96,+size,proto" if saver else "quality,abr,tbr,asr,proto", "--",
                    "https://api.soundcloud.com/tracks/"+key)
     if not info.get("url", "").startswith("https://"):
         raise ValueError("Brak strumienia audio.")
-    return info["url"], info.get("http_headers") or {}
+    codec = info.get("acodec")
+    if codec in (None, "", "none", "unknown"):
+        codec = info.get("ext") or ""
+    if codec.startswith("mp4a"):
+        codec = "AAC"
+    label = "SoundCloud" + (" · "+codec.upper() if codec else "")
+    rate = info.get("abr") or info.get("tbr")
+    if isinstance(rate, (int, float)) and rate > 0:
+        label += f" · {rate:.0f} kb/s"
+    return info["url"], info.get("http_headers") or {}, label
 
 
 def cover(url):

@@ -27,7 +27,7 @@ command=lunora
 [Context]
 shared=network;ipc;
 sockets=wayland;fallback-x11;pulseaudio;
-filesystems=xdg-music:ro;
+filesystems=xdg-music:ro;xdg-run/discord-ipc-0:ro;xdg-run/app/com.discordapp.Discord/discord-ipc-0:ro;
 
 [Environment]
 GSK_RENDERER=cairo
@@ -38,5 +38,5 @@ org.mpris.MediaPlayer2.Lunora=own
 EOF
 flatpak build-finish --command=lunora "$dir/build"
 flatpak build-export "$dir/repo" "$dir/build" stable
-flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo "$dir/repo" Lunora-Linux-2.2.3-x86_64.flatpak "$id" stable
-sha256sum Lunora-Linux-2.2.3-x86_64.flatpak
+flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo "$dir/repo" Lunora-Linux-2.3.0-x86_64.flatpak "$id" stable
+sha256sum Lunora-Linux-2.3.0-x86_64.flatpak

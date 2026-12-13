@@ -9,7 +9,7 @@ DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share") / "lu
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home()/".cache") / "lunora"
 BANDS = [60, 150, 400, 1000, 2400, 15000]
 PRESETS = {"Płasko": [0]*6, "Bas": [6,4,1,0,-1,0], "Wokal": [-3,-2,2,4,3,0],
-           "Hip-hop": [5,3,-2,1,-1,4], "Głęboki bas": [7,5,1,0,1,2],
+           "Hip-hop": [5,3,-2,1,-1,4], "Pełnia": [3,2,0,-1,0,1], "Głęboki bas": [7,5,1,0,1,2],
            "Elektronika": [5,3,-2,0,3,5], "Rock": [4,2,-1,-2,2,4]}
 
 
@@ -28,7 +28,7 @@ def clock(seconds):
 class Library:
     def __init__(self, path=DATA/"library.json"):
         self.path = path
-        self.state = dict(lists=[], stats={}, volume=.75, enabled=True, eq=[0]*6, presets={})
+        self.state = dict(lists=[], stats={}, volume=.75, saver=False, discord_id="", discord_enabled=False, enabled=True, eq=[0]*6, presets={})
         if path.exists():
             self.state.update(json.loads(path.read_text(encoding="utf-8")))
         # A custom preset on a previous version could use a new built-in name.

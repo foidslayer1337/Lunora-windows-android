@@ -166,7 +166,7 @@ def collect(pad, info):
 pad = p.eq.get_static_pad("src")
 probe = pad.add_probe(Gst.PadProbeType.BUFFER, collect)
 p.skip(1)
-late[0]((w.results[0]["id"], {}))
+late[0]((w.results[0]["id"], {}, "stale"))
 wait(lambda:len(samples)>16000)
 def measure():
     block = samples[-12000:]
@@ -174,7 +174,9 @@ def measure():
     crossings = sum(x<0<=y for x,y in zip(block,block[1:]))
     return rms, crossings
 flat, crossings = measure()
-assert 245 <= crossings <= 255 and .18 < flat < .21, (crossings,flat)
+rate = pad.get_current_caps().get_structure(0).get_value("rate")
+assert rate == 44100
+assert abs(crossings-12000*1000/rate)<3 and .18 < flat < .21, (crossings,flat)
 lib.state.update(enabled=True,eq=[0,0,0,-6,0,0])
 p.equalize()
 wait(lambda:p.ramp is None)
@@ -197,6 +199,24 @@ pad.remove_probe(probe)
 p.stop()
 print("PASS rapid skip, stale EOS and late lookup, 1 kHz RMS flat/cut/reset",flat,cut,reset)
 w.show_page("eq")
+assert not w.saver.get_active()
+w.saver.set_active(True)
+assert Library().state["saver"]
+w.saver.set_active(False)
+assert not lib.state["discord_enabled"]
+w.share.set_active(True)
+sleep(.15)
+assert not w.share.get_active() and not lib.state["discord_enabled"]
+w.discord_id.set_text("123456789012345678")
+click(w.body,"Zapisz ID")
+assert Library().state["discord_id"]=="123456789012345678"
+w.share.set_active(True)
+assert Library().state["discord_enabled"]
+w.share.set_active(False)
+assert not Library().state["discord_enabled"]
+click(w.body,"Pełnia")
+assert lib.state["eq"]==[3,2,0,-1,0,1]
+print("PASS optional Discord setup, quality switch, fuller preset")
 click(w.body,"Bas")
 assert w.enabled.get_active() and lib.state["eq"]==[6,4,1,0,-1,0]
 assert abs(p.headroom.get_property("volume")-10**(-6/20))<.001
@@ -275,6 +295,8 @@ for song in songs[:3]:
     if p.position>2:
         break
 assert p.position>2, w.status.get_text()
+assert p.format.startswith("SoundCloud")
+print("Selected stream",p.format)
 print("PASS live audio",p.position,next(l for l in Path("/proc/self/status").read_text().splitlines() if l.startswith("VmRSS:")))
 images = [s["image"] for s in songs if s["image"]]
 if not images:
