@@ -525,6 +525,7 @@ public partial class MainWindow : Window
     }
     private void QualityChanged(object sender, RoutedEventArgs args)
     {
+        if (!ready) return;
         audio.SetDataSaver(DataSaver.IsChecked == true);
         library.Save();
         ShowQuality();
@@ -541,6 +542,7 @@ public partial class MainWindow : Window
     }
     private void DiscordChanged(object sender, RoutedEventArgs args)
     {
+        if (!ready) return;
         string id = DiscordId.Text.Trim();
         if (sender==ShareDiscord && ShareDiscord.IsChecked!=true) library.DiscordEnabled=false;
         else

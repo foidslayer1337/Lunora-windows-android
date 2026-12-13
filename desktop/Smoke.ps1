@@ -140,6 +140,11 @@ try {
         Wait-Until { (Find-Control $root 'QualityLabel').Current.Name -match 'Najwyższa' } 'High quality missing'
         ((Find-Control $root 'ShareDiscord').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)).Toggle()
         Wait-Until { (Find-Control $root 'DiscordStatus').Current.Name -match 'Application ID' } 'Invalid ID not rejected'
+        $idBox=(Find-Control $root 'DiscordId').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        $idBox.SetValue('123456789012345678')
+        Click-Id 'SaveDiscord'
+        Wait-Until { (Get-Content -Raw $library | ConvertFrom-Json).DiscordId -eq '123456789012345678' } 'Discord ID was not stored'
+        Write-Output 'PASS quality selection, invalid ID rejection and local Discord configuration.' 
     }
     Write-Output 'PASS phone preset, re-enable and reset during playback.'
     Click-Id 'LibraryTab'
