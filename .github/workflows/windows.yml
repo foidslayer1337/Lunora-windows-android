@@ -1,7 +1,7 @@
 name: Build Lunora for Windows
 on:
   push:
-    branches: [main]
+    branches: [verify/audio-presence-230]
     paths: ['desktop/**', '.github/workflows/windows.yml', 'app/src/main/assets/catalog/lunora_catalog.py']
   workflow_dispatch:
 permissions:
@@ -54,7 +54,7 @@ jobs:
           $existing = gh release list --json tagName --limit 100 --jq '.[].tagName'
           if ($LASTEXITCODE -ne 0) { throw 'Unable to list releases' }
           if ($existing -notcontains $tag) {
-            gh release create $tag --target $env:GITHUB_SHA --title "Lunora $version · Windows x64" --draft --notes "Extract the entire ZIP and run Lunora.exe. The app loads your existing Windows library automatically. This version brings the phone's six-band equalizer, preset buttons, live gain readout and smooth adjustments to Windows."
+            gh release create $tag --target $env:GITHUB_SHA --title "Lunora $version · Windows x64" --draft --notes "Extract the entire ZIP and run Lunora.exe. The app loads your existing Windows library automatically. Lunora now prefers the highest available SoundCloud stream. Choose the optional fuller EQ preset, enable data saving, or set up Discord Rich Presence with your own Application ID."
             if ($LASTEXITCODE -ne 0) { throw 'Unable to create release' }
           }
           gh release upload $tag $zip --clobber

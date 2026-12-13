@@ -130,6 +130,17 @@ try {
     }
     Click-Id 'ResetEqButton'
     Wait-Until { (Find-Control $root 'EqValue').Current.Name -eq '0 dB' } 'EQ reset failed'
+    Click-Id 'EqPreset4'
+    Wait-Until { (Find-Control $root 'EqValue').Current.Name -eq 'Pełnia' } 'Missing full sound preset'
+    Click-Id 'ResetEqButton'
+    if ($fixture) {
+        ((Find-Control $root 'DataSaver').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)).Toggle()
+        Wait-Until { (Find-Control $root 'QualityLabel').Current.Name -match '96' } 'Data saver missing'
+        ((Find-Control $root 'DataSaver').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)).Toggle()
+        Wait-Until { (Find-Control $root 'QualityLabel').Current.Name -match 'Najwyższa' } 'High quality missing'
+        ((Find-Control $root 'ShareDiscord').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)).Toggle()
+        Wait-Until { (Find-Control $root 'DiscordStatus').Current.Name -match 'Application ID' } 'Invalid ID not rejected'
+    }
     Write-Output 'PASS phone preset, re-enable and reset during playback.'
     Click-Id 'LibraryTab'
     if ($fixture) {
