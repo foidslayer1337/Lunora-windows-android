@@ -147,6 +147,14 @@ try {
     }
     Click-Id 'ResetEqButton'
     if ($fixture) {
+        $level=(Find-Control $root 'NormalizeVolume').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+        if ($level.Current.ToggleState -ne 'On') { throw 'Leveling should default on' }
+        $level.Toggle()
+        Wait-Until { (Get-Content -Raw $library | ConvertFrom-Json).Normalize -eq $false } 'Could not disable leveling'
+        $level.Toggle()
+        Wait-Until { (Get-Content -Raw $library | ConvertFrom-Json).Normalize -eq $true } 'Could not enable leveling'
+        if ($volume.Current.Value -ne $before) { throw 'Leveling moved the volume slider' }
+        Write-Output 'PASS volume leveling toggle and unchanged manual volume.'
         ((Find-Control $root 'DataSaver').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)).Toggle()
         Wait-Until { (Find-Control $root 'QualityLabel').Current.Name -match '96' } 'Data saver missing'
         ((Find-Control $root 'DataSaver').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)).Toggle()

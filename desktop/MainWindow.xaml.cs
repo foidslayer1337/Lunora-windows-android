@@ -60,6 +60,7 @@ public partial class MainWindow : Window
         audio=new(catalog,library,Dispatcher);audio.Changed+=Refresh;audio.Message+=s=>Status.Text=s;
         if (library.Gains.Length != 6) library.Gains = new double[6];
         if (library.StudioGains is not {Length:10}) library.StudioGains = AudioProfile.Reference();
+        NormalizeVolume.IsChecked = library.Normalize;
         DataSaver.IsChecked = library.DataSaver;
         DiscordId.Text = library.DiscordId;
         ShareDiscord.IsChecked = library.DiscordEnabled;
@@ -529,6 +530,13 @@ public partial class MainWindow : Window
         }catch(Exception ex) when(ex is IOException or NotSupportedException or FormatException or OperationCanceledException
             or System.Net.Http.HttpRequestException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException){}
         finally{if(cover==run)cover=null;}
+    }
+    private void NormalizeChanged(object sender, RoutedEventArgs args)
+    {
+        if (!ready) return;
+        library.Normalize = NormalizeVolume.IsChecked == true;
+        TrackLevel.SetEnabled(library.Normalize);
+        library.Save();
     }
     private void QualityChanged(object sender, RoutedEventArgs args)
     {

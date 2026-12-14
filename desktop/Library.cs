@@ -75,6 +75,7 @@ public sealed class Library
     public Dictionary<string,double[]> StudioPresets { get; set; } = [];
     [System.Text.Json.Serialization.JsonIgnore]
     public double[] ActiveGains => Studio ? StudioGains : Gains;
+    public bool Normalize { get; set; } = true;
     public bool DataSaver { get; set; }
     public string DiscordId { get; set; } = "";
     public bool DiscordEnabled { get; set; }

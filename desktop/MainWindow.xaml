@@ -215,6 +215,9 @@
                   <TextBlock Name="QualityLabel" TextWrapping="Wrap" FontWeight="SemiBold"/>
                 </DockPanel>
                 <TextBlock Name="StreamLabel" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12"/>
+                <CheckBox Name="NormalizeVolume" Content="Wyrównuj głośność" Margin="0,14,0,4"
+                          Checked="NormalizeChanged" Unchecked="NormalizeChanged"/>
+                <TextBlock Text="Dopasowuje poziom kolejnych utworów podczas odtwarzania. Pierwsze sekundy mogą się różnić." TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12"/>
                 <Border Height="1" Background="#28FFFFFF" Margin="0,14"/>
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Name="ShareDiscord" Content="Udostępniaj" Checked="DiscordChanged" Unchecked="DiscordChanged"/>
