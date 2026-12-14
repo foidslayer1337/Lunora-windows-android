@@ -6,7 +6,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk, Gdk, GLib, Gio, Pango, GdkPixbuf
 
 import catalog
-from library import Library, PRESETS, clock
+from library import Library, PRESETS, STUDIO_PRESETS, clock
 from player import Player, background, local_song
 from mpris import Mpris
 from presence import Presence, valid_id
@@ -643,17 +643,36 @@ class Window(Gtk.ApplicationWindow):
     def equalizer(self):
         self.heading.set_text("Korektor dźwięku")
         state = self.lib.state
+        studio = state["studio"]
+        curve, custom, builtins, limit = (("studio_eq", "studio_presets", STUDIO_PRESETS, 20)
+                                          if studio else ("eq", "presets", PRESETS, 12))
+
+        def select_mode(active):
+            state.update(studio=active, enabled=True)
+            self.lib.commit()
+            self.player.equalize()
+            self.show_page("eq")
+
+        modes = box(button("Klasyczny", lambda: select_mode(False), style=None if studio else "selected"),
+                    button("Studio C", lambda: select_mode(True), style="selected" if studio else None))
+        hint = ("10 niezależnych pasm · Wzorzec C łagodzi górę i podkreśla wyższy bas." if studio else
+                "6 pasm · Wybierz Studio C, żeby porównać brzmienie.")
         switch = self.enabled = Gtk.Switch(active=state["enabled"], valign=Gtk.Align.CENTER)
         self.tools.append(label("Włączony"))
         self.tools.append(switch)
         presets = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=False,
                               min_children_per_line=1, max_children_per_line=8,
                               column_spacing=6, row_spacing=6)
-        value = self.eq_value = label("0 dB", "accent")
+        curves = {**builtins, **state[custom]}
+        initial = next((name for name, gains in curves.items() if gains == state[curve]), "Ręcznie")
+        value = self.eq_value = label(initial, "accent")
         graph = self.eq_graph = Gtk.DrawingArea(content_height=226, hexpand=True, focusable=True)
         graph.set_cursor_from_name("pointer")
         graph.set_tooltip_text("Przeciągnij punkt lub użyj strzałek, aby zmienić pasmo i poziom.")
         names = ["60 Hz", "150 Hz", "400 Hz", "1 kHz", "2,4 kHz", "15 kHz"]
+        if studio:
+            names = ["31 Hz","63 Hz","125 Hz","250 Hz","500 Hz","1 kHz","2 kHz","4 kHz","8 kHz","16 kHz"]
+        count = len(names)
         ticks = box(gap=0)
         ticks.set_homogeneous(True)
         for text in names:
@@ -668,12 +687,12 @@ class Window(Gtk.ApplicationWindow):
             graph.set_opacity(1 if state["enabled"] else .42)
             ticks.set_opacity(graph.get_opacity())
             for chip, gains in chips:
-                change = chip.add_css_class if gains == state["eq"] else chip.remove_css_class
+                change = chip.add_css_class if gains == state[curve] else chip.remove_css_class
                 change("selected")
             graph.queue_draw()
 
         def apply(gains, name, enable=True):
-            state["eq"] = gains.copy()
+            state[curve] = gains.copy()
             value.set_text(name)
             if enable and not switch.get_active():
                 switch.set_active(True)
@@ -687,18 +706,18 @@ class Window(Gtk.ApplicationWindow):
             self.lib.commit()
 
         def store(name):
-            if name in PRESETS or name == "Ręcznie":
+            if name in builtins or name == "Ręcznie":
                 self.notice("Wybierz inną nazwę.")
                 return
-            state["presets"][name] = state["eq"].copy()
+            state[custom][name] = state[curve].copy()
             self.lib.commit()
             self.show_page("eq")
 
         def draw(area, ctx, width, height):
             import cairo
             top, bottom = 10, height-10
-            points = [((i+.5)*width/6, top+(12-g)*(bottom-top)/24)
-                      for i, g in enumerate(state["eq"])]
+            points = [((i+.5)*width/count, top+(limit-g)*(bottom-top)/(2*limit))
+                      for i, g in enumerate(state[curve])]
             ctx.set_line_width(1)
             ctx.set_source_rgba(1,1,1,.13)
             for x, _ in points:
@@ -734,38 +753,38 @@ class Window(Gtk.ApplicationWindow):
         def adjust(gain):
             if not state["enabled"]:
                 return
-            gain = min(12,max(-12,int(gain+12.5)-12))
-            value.set_text(f"{names[selected]} · {gain:+d} dB")
-            if state["eq"][selected] != gain:
-                state["eq"][selected] = gain
+            gain = min(limit, max(-limit, round(gain,1) if studio else int(gain+12.5)-12))
+            value.set_text(f"{names[selected]} · {gain:+g} dB")
+            if state[curve][selected] != gain:
+                state[curve][selected] = gain
                 self.player.equalize()
             refresh()
 
         def begin(gesture,x,y):
             nonlocal selected
             graph.grab_focus()
-            selected = max(0,min(5,int(6*x/max(1,graph.get_width()))))
+            selected = max(0,min(count-1,int(count*x/max(1,graph.get_width()))))
             gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-            adjust(12-24*(y-10)/max(1,graph.get_height()-20))
+            adjust(limit-2*limit*(y-10)/max(1,graph.get_height()-20))
 
         def drag(gesture,dx,dy):
             ok, _, y = gesture.get_start_point()
             if ok:
-                adjust(12-24*(y+dy-10)/max(1,graph.get_height()-20))
+                adjust(limit-2*limit*(y+dy-10)/max(1,graph.get_height()-20))
 
         def key(_, code, *args):
             nonlocal selected
             if code in (Gdk.KEY_Left, Gdk.KEY_Right):
-                selected = max(0,min(5,selected+(1 if code==Gdk.KEY_Right else -1)))
-                adjust(state["eq"][selected])
+                selected = max(0,min(count-1,selected+(1 if code==Gdk.KEY_Right else -1)))
+                adjust(state[curve][selected])
             elif code in (Gdk.KEY_Up, Gdk.KEY_Down):
-                adjust(state["eq"][selected]+(1 if code==Gdk.KEY_Up else -1))
+                adjust(state[curve][selected]+(1 if code==Gdk.KEY_Up else -1))
                 self.lib.commit()
             else:
                 return False
             return True
 
-        for name, gains in {**PRESETS, **state["presets"]}.items():
+        for name, gains in curves.items():
             chip = button(name, lambda g=gains,n=name: apply(g,n))
             chip.get_child().set_ellipsize(Pango.EllipsizeMode.END)
             chip.get_child().set_max_width_chars(20)
@@ -783,9 +802,10 @@ class Window(Gtk.ApplicationWindow):
         graph.add_controller(keys)
         switch.connect("notify::active", commit)
         actions = box(button("Zapisz preset", lambda: self.prompt("Nazwa presetu", store)),
-                      label("",expand=True), button("Wyzeruj", lambda: apply([0]*6,"0 dB",False)))
-        self.body.append(box(presets, box(label("+12 dB","muted",True),value),
-                             graph,ticks,label("−12 dB","muted"),actions,
+                      label("",expand=True), button("Wyzeruj", lambda: apply([0]*count,"0 dB",False)))
+        self.body.append(box(modes, Gtk.Label(label=hint, xalign=0, wrap=True, css_classes=["muted"]),
+                             presets, box(label(f"+{limit} dB","muted",True),value),
+                             graph,ticks,label(f"−{limit} dB","muted"),actions,
                              vertical=True,gap=8,style="graph"))
         refresh()
 

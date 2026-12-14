@@ -8,6 +8,9 @@ lib="$app/lib/lunora"
 plugins="$lib/catalog/lunora/yt_dlp_plugins/extractor"
 mkdir -p "$app/bin" "$plugins" "$app/share/applications" "$app/share/icons/hicolor/scalable/apps"
 cp linux/*.py linux/*.css "$lib/"
+cc -std=c11 -O3 -fPIC -shared -Wall -Wextra -Werror=incompatible-pointer-types \
+    linux/studio.c -o "$lib/libgstlunorastudio.so" \
+    $(pkg-config --cflags --libs gstreamer-audio-1.0) -lm -Wl,-z,defs
 cp app/src/main/assets/catalog/lunora_catalog.py "$plugins/"
 cp linux/lunora.svg "$app/share/icons/hicolor/scalable/apps/$id.svg"
 cp linux/lunora.desktop "$app/share/applications/$id.desktop"
@@ -38,5 +41,5 @@ org.mpris.MediaPlayer2.Lunora=own
 EOF
 flatpak build-finish --command=lunora "$dir/build"
 flatpak build-export "$dir/repo" "$dir/build" stable
-flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo "$dir/repo" Lunora-Linux-2.3.0-x86_64.flatpak "$id" stable
-sha256sum Lunora-Linux-2.3.0-x86_64.flatpak
+flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo "$dir/repo" Lunora-Linux-2.4.0-x86_64.flatpak "$id" stable
+sha256sum Lunora-Linux-2.4.0-x86_64.flatpak

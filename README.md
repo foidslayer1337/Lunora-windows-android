@@ -9,7 +9,7 @@ A lightweight music player for iOS, Android, Windows and Linux. Play local files
 | iOS / iPadOS 15+ | [Unsigned IPA](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/ios-v2.2.1/Lunora-iOS-2.2.1-unsigned.ipa) | [Sign and install the app](#ios) using your Apple account. |
 | Android | [APK](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.2.1/Lunora.apk) | Install over your existing version. If the signatures differ, keep the old app and follow the [migration guide](#android). |
 | Windows x64 | [ZIP](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v2.4.0/Lunora-Windows-2.4.0-x64.zip) | Extract the entire folder and run `Lunora.exe`. |
-| Linux x86_64 | [Flatpak](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v2.3.0/Lunora-Linux-2.3.0-x86_64.flatpak) | Open in your software manager or [install from the terminal](#linux). |
+| Linux x86_64 | [Flatpak](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v2.4.0/Lunora-Linux-2.4.0-x86_64.flatpak) | Open in your software manager or [install from the terminal](#linux). |
 
 [All current releases](https://github.com/foidslayer1337/Lunora-windows-android/releases) · The app interface is in Polish.
 
@@ -18,7 +18,7 @@ A lightweight music player for iOS, Android, Windows and Linux. Play local files
 - **Search** by title or artist, or paste a public Spotify track link.
 - **Playlists** support reordering, shuffle and public Spotify links. Lunora uses the Spotify preview to find matching tracks on SoundCloud. The preview may omit some tracks. You can retry missing matches. Spotify provides metadata only.
 - **For You** recommends tracks based on your playlists, related recordings, genre, tags, tempo and dynamics when available.
-- **Equalizer** offers six bands from 60 Hz to 15 kHz and custom presets. Windows also has a ten-band Studio C mode. On Windows and Linux, drag a point or focus the graph and use Left/Right to select a band and Up/Down to adjust it by 1 dB. The first four classic presets match Android. Switch the EQ off to compare without losing your settings.
+- **Equalizer** offers six bands from 60 Hz to 15 kHz and custom presets. Windows and Linux also have a ten-band Studio C mode. On Windows and Linux, drag a point or focus the graph and use Left/Right to select a band and Up/Down to adjust it by 1 dB. The first four classic presets match Android. Switch the EQ off to compare without losing your settings.
 - **Listening stats** show your total listening time and your top track by time played on each device.
 
 Track availability depends on the provider and your region. Changes to the public catalog or preview pages may affect search and imports.
@@ -31,15 +31,15 @@ Lunora prefers the highest available stream by default. **Oszczędzaj dane** tar
 
 Try **Pełnia** for a little more bass and a gentle treble lift. Use **Płasko** to compare at the same listening volume. Your existing EQ settings stay in place until you change them.
 
-### Studio C on Windows
+### Studio C on Windows and Linux
 
-Open **Odtwarzacz → Studio C**. The first time you select it, **Wzorzec C** loads a calibrated curve with softer highs and more upper bass relative to a strongly boosted bass and treble setting. Adjust any of the ten bands independently, then choose **Zapisz preset** to save your own version.
+On Windows open **Odtwarzacz → Studio C**. On Linux open **Korektor → Studio C**. The first time you select it, **Wzorzec C** loads a calibrated curve with softer highs and more upper bass relative to a strongly boosted bass and treble setting. Adjust any of the ten bands independently, then choose **Zapisz preset** to save your own version.
 
 - **Wzorzec C** restores the reference curve. **Wyzeruj** or **Płasko** sets all ten bands to zero.
 - **Klasyczny** restores your six-band controls. Each mode remembers its last curve and its own custom presets. Switching modes enables the EQ. The EQ switch bypasses the selected curve without erasing it.
 - Studio C accounts for overlapping filters when setting headroom. The volume slider stays where you left it. Match listening levels when comparing profiles.
 
-The Windows audio tests measure the change in frequency response at 44.1 and 48 kHz using generated tones. They also check EQ bypass and the classic presets.
+The Windows audio tests measure the change in frequency response with generated tones. The Linux tests check the installed Flatpak against those measurements at 136 frequencies each at 44.1 and 48 kHz. They also check stereo channel isolation, EQ bypass, live switching and saved presets.
 
 ## Discord Rich Presence
 
@@ -86,7 +86,7 @@ Run these commands in the directory containing the downloaded bundle. Flatpak an
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 flatpak install --user flathub org.gnome.Platform//50
-flatpak install --user --bundle ./Lunora-Linux-2.3.0-x86_64.flatpak
+flatpak install --user --bundle ./Lunora-Linux-2.4.0-x86_64.flatpak
 flatpak run io.github.foidslayer1337.Lunora
 ```
 
@@ -101,8 +101,8 @@ The Linux library is stored in `~/.var/app/io.github.foidslayer1337.Lunora/data/
 | iOS | [SwiftUI and AVFoundation](ios/) | [ARM64 build and iPhone simulator tests](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/ios.yml) |
 | Android | [Gradle project](app/) | [APK build and emulator tests](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/android.yml) |
 | Windows | [C# and WPF](desktop/) | [Windows build and playback tests](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/windows.yml) |
-| Linux | [Python, GTK 4 and GStreamer](linux/) | [Flatpak installation and playback tests](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/linux.yml) |
+| Linux | [Python, C, GTK 4 and GStreamer](linux/) | [Flatpak installation and playback tests](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/linux.yml) |
 
-To build the Linux bundle, run `bash linux/package.sh` from the repository root on x86_64 Linux with Flatpak, curl and SVG support. The script verifies the SHA-256 checksum of [yt-dlp](https://github.com/yt-dlp/yt-dlp), which runs in a separate process during search and stream resolution. Lunora prepares the next stream URL without downloading the entire queue.
+To build the Linux bundle, run `bash linux/package.sh` from the repository root on x86_64 Linux with Flatpak, curl, SVG support, a C11 compiler, pkg-config and GStreamer audio development headers (gstreamer-audio-1.0). The build bundles the native Studio C filter inside the app. It does not install a system-wide plugin. The script verifies the SHA-256 checksum of [yt-dlp](https://github.com/yt-dlp/yt-dlp), which runs in a separate process during search and stream resolution. Lunora prepares the next stream URL without downloading the entire queue.
 
 Linux tests use a virtual display and PulseAudio output. iOS tests run a simulator build alongside a separate unsigned device build. These checks cover playback, playlist storage, the equalizer, listening statistics and live catalog access.
