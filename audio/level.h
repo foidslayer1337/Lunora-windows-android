@@ -71,6 +71,9 @@ static void level_measure(TrackLevel *s) {
     int i=LEVEL_BINS-1;
     for (;i>0 && rank>=s->histogram[i];--i) rank-=s->histogram[i];
     double db=fmax(-18,fmin(9,-18-(i*.5-60)));
+    /* A long, quiet opening must not keep the full boost when the chorus
+     * arrives. Allow 4 dB of movement above the track target. */
+    db=fmin(db,fmax(-18,-14-loud));
     s->target=pow(10,db/20);
 }
 

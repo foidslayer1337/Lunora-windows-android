@@ -16,16 +16,13 @@ try
     const int rate = 48000, count = rate * 2;
     void Tone(int amplitude)
     {
-    using (var file = new BinaryWriter(File.Create(path)))
-    {
+        using var file = new BinaryWriter(File.Create(path));
         file.Write("RIFF"u8); file.Write(36 + count * 2); file.Write("WAVEfmt "u8);
         file.Write(16); file.Write((short)1); file.Write((short)1); file.Write(rate);
         file.Write(rate * 2); file.Write((short)2); file.Write((short)16);
         file.Write("data"u8); file.Write(count * 2);
         for (int i = 0; i < count; ++i)
             file.Write((short)(amplitude * Math.Sin(Math.Tau * 1000 * i / rate)));
-    }
-
     }
     Tone(12000);
     double Measure(bool enabled, params double[] gains)

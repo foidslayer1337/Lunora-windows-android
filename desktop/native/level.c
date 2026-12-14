@@ -5,7 +5,10 @@
 #define MODULE_NAME lunoralevel
 #define __PLUGIN__ 1
 #include <winsock2.h>
-#define poll WSAPoll
+/* VLC's Windows headers wrap POSIX poll before declaring vlc_poll. */
+static inline int poll(struct pollfd *fds, unsigned n, int timeout) {
+    return WSAPoll(fds,n,timeout);
+}
 #include <vlc_common.h>
 #include <vlc_plugin.h>
 #include <vlc_aout.h>
