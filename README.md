@@ -8,8 +8,8 @@ A lightweight music player for iOS, Android, Windows and Linux. Play local files
 | --- | --- | --- |
 | iOS / iPadOS 15+ | [Unsigned IPA](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/ios-v2.2.1/Lunora-iOS-2.2.1-unsigned.ipa) | [Sign and install the app](#ios) using your Apple account. |
 | Android | [APK](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.2.1/Lunora.apk) | Install over your existing version. If the signatures differ, keep the old app and follow the [migration guide](#android). |
-| Windows x64 | [ZIP](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v2.4.1/Lunora-Windows-2.4.1-x64.zip) | Extract the entire folder and run `Lunora.exe`. |
-| Linux x86_64 | [Flatpak](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v2.4.1/Lunora-Linux-2.4.1-x86_64.flatpak) | Open in your software manager or [install from the terminal](#linux). |
+| Windows x64 | [ZIP](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v2.4.2/Lunora-Windows-2.4.2-x64.zip) | Extract the entire folder and run `Lunora.exe`. |
+| Linux x86_64 | [Flatpak](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v2.4.2/Lunora-Linux-2.4.2-x86_64.flatpak) | Open in your software manager or [install from the terminal](#linux). |
 
 [All current releases](https://github.com/foidslayer1337/Lunora-windows-android/releases) · The app interface is in Polish.
 
@@ -35,7 +35,7 @@ Try **Pełnia** for a little more bass and a gentle treble lift. Use **Płasko**
 
 **Wyrównuj głośność** is on by default for Windows and Linux. It measures the music as it plays, after the equalizer, and adjusts gain independently for each track. It works for streams and local files without downloading a second copy. The first seconds and very quiet intros can still differ in level.
 
-The player ignores silence, limits increases to 9 dB and applies the same gain to both stereo channels. A sample-peak guard handles sudden peaks. To hear the original levels, turn off **Wyrównuj głośność** in **Ustawienia**. This option is saved separately from the volume slider and EQ presets.
+The player ignores silence, limits increases to 6 dB and applies the same gain to both stereo channels. A fast guard responds to sudden changes such as a loud chorus after a quiet intro. The slower measurement uses up to 16 seconds of recent active audio so a single loud hit has less influence on the rest of the track. Vertical scrollbars use a slim mint handle on a dark track. To hear the original levels, turn off **Wyrównuj głośność** in **Ustawienia**. This option is saved separately from the volume slider and EQ presets.
 
 ### Studio C on Windows and Linux
 
@@ -92,7 +92,7 @@ Run these commands in the directory containing the downloaded bundle. Flatpak an
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 flatpak install --user flathub org.gnome.Platform//50
-flatpak install --user --bundle ./Lunora-Linux-2.4.1-x86_64.flatpak
+flatpak install --user --bundle ./Lunora-Linux-2.4.2-x86_64.flatpak
 flatpak run io.github.foidslayer1337.Lunora
 ```
 

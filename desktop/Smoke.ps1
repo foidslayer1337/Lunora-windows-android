@@ -117,6 +117,13 @@ try {
     Click-Id 'Mute'
     Wait-Until { $volume.Current.Value -eq $before } 'Unmute did not restore the volume'
     Click-Id 'PlayerTab'
+    Wait-Until { Find-Control $root 'LunoraScrollThumb' } 'Missing custom vertical scrollbar'
+    $page=(Find-Control $root 'PlayerPage').GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern)
+    $page.SetScrollPercent(-1,100)
+    Wait-Until { $page.Current.VerticalScrollPercent -gt 95 } 'Could not scroll to settings'
+    $page.SetScrollPercent(-1,0)
+    Wait-Until { $page.Current.VerticalScrollPercent -lt 5 } 'Could not return to top'
+    Write-Output 'PASS custom scrollbar and player page scrolling.'
     $eq=Find-Control $root 'EqOn'
     $switch=$eq.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
     $state=$switch.Current.ToggleState
