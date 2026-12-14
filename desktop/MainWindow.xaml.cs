@@ -40,7 +40,14 @@ public partial class MainWindow : Window
     private SystemMediaTransportControls? system;
     private bool ready,seeking,updatingSeek;
     private int dragged=-1, selectedBand;
-    private static readonly string[] BandNames = ["60 Hz","150 Hz","400 Hz","1 kHz","2,4 kHz","15 kHz"];
+    private static readonly string[] StudioNames = ["31 Hz","63 Hz","125 Hz","250 Hz","500 Hz","1 kHz","2 kHz","4 kHz","8 kHz","16 kHz"];
+    private string[] BandNames => library.Studio ? StudioNames : ClassicNames;
+    private double RangeDb => library.Studio ? 20 : 12;
+    private Dictionary<string,double[]> Custom => library.Studio ? library.StudioPresets : library.Presets;
+    private readonly Dictionary<string,double[]> studioDefaults = new()
+        { ["Wzorzec C"]=AudioProfile.Reference(), ["Płasko"]=new double[10] };
+    private Dictionary<string,double[]> BuiltIn => library.Studio ? studioDefaults : defaults;
+    private static readonly string[] ClassicNames = ["60 Hz","150 Hz","400 Hz","1 kHz","2,4 kHz","15 kHz"];
     private static readonly Brush EqAccent = new SolidColorBrush(Color.FromRgb(117,244,186));
     private int lastAudibleVolume=75;
     private Point miniStart;
@@ -52,13 +59,13 @@ public partial class MainWindow : Window
         discovery = new Discovery(catalog);
         audio=new(catalog,library,Dispatcher);audio.Changed+=Refresh;audio.Message+=s=>Status.Text=s;
         if (library.Gains.Length != 6) library.Gains = new double[6];
+        if (library.StudioGains is not {Length:10}) library.StudioGains = AudioProfile.Reference();
         DataSaver.IsChecked = library.DataSaver;
         DiscordId.Text = library.DiscordId;
         ShareDiscord.IsChecked = library.DiscordEnabled;
         DiscordStatus.Text = "Udostępnianie wyłączone";
         ShowQuality();
-        Volume.Value=library.Volume;EqOn.IsChecked=library.Eq;RefreshPresets();
-        foreach(string hz in BandNames)Bands.Children.Add(new TextBlock{Text=hz,HorizontalAlignment=HorizontalAlignment.Center,FontSize=12});
+        Volume.Value=library.Volume;EqOn.IsChecked=library.Eq;ShowMode();
         AttachMenu(Results); AttachMenu(Tracks); ready=true;UpdateVolumeButton();
         Query.TextChanged += (_,_) => {
             RunSearch.IsEnabled = Query.Text.Trim().Length > 0;
@@ -629,19 +636,51 @@ public partial class MainWindow : Window
         library.Save();
         DrawCurve();
     }
+    private void SelectMode(object sender,RoutedEventArgs e)
+    {
+        if (!ready) return;
+        library.Studio = sender==StudioMode;
+        library.Eq = true;
+        EqOn.IsChecked = true;
+        ShowMode();
+        CommitEq();
+    }
+    private void ShowMode()
+    {
+        selectedBand=0;
+        dragged=-1;
+        ClassicMode.Style=(Style)FindResource(library.Studio ? typeof(Button) : "Primary");
+        StudioMode.Style=(Style)FindResource(library.Studio ? "Primary" : typeof(Button));
+        ModeHint.Text=library.Studio
+            ? "10 niezależnych pasm · Wzorzec C łagodzi górę i podkreśla wyższy bas. Wyzeruj ustawia wszystkie pasma na 0 dB."
+            : "6 pasm · Wybierz Studio C, żeby porównać brzmienie. Oba tryby pamiętają własne ustawienia.";
+        MaxGain.Text=$"+{RangeDb} dB";
+        MinGain.Text=$"−{RangeDb} dB";
+        Bands.Children.Clear();
+        Bands.Columns=BandNames.Length;
+        foreach(string hz in BandNames) Bands.Children.Add(new TextBlock
+            {Text=hz,HorizontalAlignment=HorizontalAlignment.Center,FontSize=library.Studio ? 11 : 12});
+        RefreshPresets();
+        EqValue.Text=BuiltIn.Concat(Custom).FirstOrDefault(p=>p.Value.SequenceEqual(library.ActiveGains)).Key ?? "Ręcznie";
+    }
+    private void SetGains(double[] gains)
+    {
+        if (library.Studio) library.StudioGains=gains;
+        else library.Gains=gains;
+    }
     private void RefreshPresets()
     {
         PresetButtons.Children.Clear();
-        foreach (var (name,values) in defaults.Concat(library.Presets))
+        foreach (var (name,values) in BuiltIn.Concat(Custom))
         {
-            if (values.Length != 6) continue;
+            if (values.Length != BandNames.Length) continue;
             var button = new Button { Content = name, Tag = values, Margin = new Thickness(0,0,7,6),
                 MaxWidth = 210, ToolTip = name, Padding = new Thickness(14,5,14,5), MinHeight = 32 };
-            if (defaults.ContainsKey(name))
-                AutomationProperties.SetAutomationId(button, "EqPreset" + PresetButtons.Children.Count);
+            if (BuiltIn.ContainsKey(name))
+                AutomationProperties.SetAutomationId(button, (library.Studio ? "StudioPreset" : "EqPreset") + PresetButtons.Children.Count);
             button.Click += (_,_) =>
             {
-                library.Gains = values.ToArray();
+                SetGains(values.ToArray());
                 library.Eq = true;
                 EqOn.IsChecked = true;
                 EqValue.Text = name;
@@ -655,27 +694,27 @@ public partial class MainWindow : Window
     {
         foreach (Button button in PresetButtons.Children)
         {
-            bool active = ((double[])button.Tag).SequenceEqual(library.Gains);
+            bool active = ((double[])button.Tag).SequenceEqual(library.ActiveGains);
             button.Style = active ? (Style)FindResource("Primary") : (Style)FindResource(typeof(Button));
         }
     }
     private void SavePreset(object s,RoutedEventArgs e)
     {
         if (Prompt("Zapisz preset","Nazwa ustawienia") is not {} name) return;
-        if (defaults.ContainsKey(name) || name == "Ręcznie") name += " (własny)";
-        library.Presets[name] = library.Gains.ToArray();
+        if (BuiltIn.ContainsKey(name) || name == "Ręcznie") name += " (własny)";
+        Custom[name] = library.ActiveGains.ToArray();
         RefreshPresets();
         EqValue.Text = name;
         library.Save();
     }
     private void ResetEq(object s,RoutedEventArgs e)
     {
-        library.Gains = new double[6];
+        SetGains(new double[BandNames.Length]);
         EqValue.Text = "0 dB";
         CommitEq();
     }
     private void EqSize(object s,SizeChangedEventArgs e){if(ready)DrawCurve();}
-    private Point BandPoint(int i)=>new(EqCanvas.ActualWidth*(i+.5)/6,8+(12-library.Gains[i])*(EqCanvas.ActualHeight-16)/24);
+    private Point BandPoint(int i)=>new(EqCanvas.ActualWidth*(i+.5)/BandNames.Length,8+(RangeDb-library.ActiveGains[i])*(EqCanvas.ActualHeight-16)/(2*RangeDb));
     private void DrawCurve()
     {
         EqCanvas.IsEnabled = library.Eq;
@@ -684,18 +723,18 @@ public partial class MainWindow : Window
         EqCanvas.Children.Clear();var ink=EqAccent;double h=EqCanvas.ActualHeight;
         var grid=(Brush)FindResource("Line");
         EqCanvas.Children.Add(new Line{X1=0,X2=EqCanvas.ActualWidth,Y1=h/2,Y2=h/2,Stroke=grid});
-        for(int i=0;i<6;i++){var pt=BandPoint(i);EqCanvas.Children.Add(new Line{X1=pt.X,X2=pt.X,Y1=6,Y2=h-6,Stroke=grid,StrokeThickness=1});}
+        for(int i=0;i<BandNames.Length;i++){var pt=BandPoint(i);EqCanvas.Children.Add(new Line{X1=pt.X,X2=pt.X,Y1=6,Y2=h-6,Stroke=grid,StrokeThickness=1});}
         var geometry=new StreamGeometry();using(var ctx=geometry.Open()){
             var prev=BandPoint(0);ctx.BeginFigure(prev,false,false);
-            for(int i=1;i<6;i++){var p=BandPoint(i);double mid=(prev.X+p.X)/2;ctx.BezierTo(new(mid,prev.Y),new(mid,p.Y),p,true,false);prev=p;}
+            for(int i=1;i<BandNames.Length;i++){var p=BandPoint(i);double mid=(prev.X+p.X)/2;ctx.BezierTo(new(mid,prev.Y),new(mid,p.Y),p,true,false);prev=p;}
         }
         var fill=PathGeometry.CreateFromGeometry(geometry).Clone();
         var area=fill.Figures[0];area.IsFilled=true;area.IsClosed=true;
-        area.Segments.Add(new LineSegment(new(BandPoint(5).X,h),false));
+        area.Segments.Add(new LineSegment(new(BandPoint(BandNames.Length-1).X,h),false));
         area.Segments.Add(new LineSegment(new(BandPoint(0).X,h),false));
         EqCanvas.Children.Add(new System.Windows.Shapes.Path{Data=fill,Fill=(Brush)FindResource("EqualizerFill")});
         EqCanvas.Children.Add(new System.Windows.Shapes.Path{Data=geometry,Stroke=ink,StrokeThickness=3});
-        for(int i=0;i<6;i++)
+        for(int i=0;i<BandNames.Length;i++)
         {
             var pt=BandPoint(i);
             bool active=EqCanvas.IsKeyboardFocused && selectedBand==i;
@@ -713,7 +752,7 @@ public partial class MainWindow : Window
     {
         if (!ready || !library.Eq) return;
         var point=e.GetPosition(EqCanvas);
-        selectedBand=dragged=Math.Clamp((int)(point.X*6/EqCanvas.ActualWidth),0,5);
+        selectedBand=dragged=Math.Clamp((int)(point.X*BandNames.Length/EqCanvas.ActualWidth),0,BandNames.Length-1);
         EqCanvas.Focus();
         EqCanvas.CaptureMouse();
         ChangeBand(point.Y);
@@ -723,14 +762,14 @@ public partial class MainWindow : Window
         if (dragged>=0) ChangeBand(e.GetPosition(EqCanvas).Y);
     }
     private void ChangeBand(double y) =>
-        AdjustBand(Math.Floor(12.5-(y-8)*24/(EqCanvas.ActualHeight-16)));
+        AdjustBand(Math.Round(RangeDb-(y-8)*2*RangeDb/(EqCanvas.ActualHeight-16),library.Studio ? 1 : 0));
     private void AdjustBand(double gain)
     {
-        gain=Math.Clamp(gain,-12,12);
-        EqValue.Text=$"{BandNames[selectedBand]} · {gain:+0;-0;0} dB";
-        if (library.Gains[selectedBand]!=gain)
+        gain=Math.Clamp(gain,-RangeDb,RangeDb);
+        EqValue.Text=$"{BandNames[selectedBand]} · {gain:+0.#;-0.#;0} dB";
+        if (library.ActiveGains[selectedBand]!=gain)
         {
-            library.Gains[selectedBand]=gain;
+            library.ActiveGains[selectedBand]=gain;
             audio.Equalize();
         }
         DrawCurve();
@@ -739,9 +778,9 @@ public partial class MainWindow : Window
     {
         if (!library.Eq) return;
         if (e.Key is Key.Left or Key.Right)
-            selectedBand=Math.Clamp(selectedBand+(e.Key==Key.Right?1:-1),0,5);
+            selectedBand=Math.Clamp(selectedBand+(e.Key==Key.Right?1:-1),0,BandNames.Length-1);
         else if (e.Key is not (Key.Up or Key.Down)) return;
-        AdjustBand(library.Gains[selectedBand]+(e.Key==Key.Up?1:e.Key==Key.Down?-1:0));
+        AdjustBand(library.ActiveGains[selectedBand]+(e.Key==Key.Up?1:e.Key==Key.Down?-1:0));
         if (e.Key is Key.Up or Key.Down) library.Save();
         e.Handled=true;
     }

@@ -132,6 +132,19 @@ try {
     Wait-Until { (Find-Control $root 'EqValue').Current.Name -eq '0 dB' } 'EQ reset failed'
     Click-Id 'EqPreset4'
     Wait-Until { (Find-Control $root 'EqValue').Current.Name -eq 'Pełnia' } 'Missing full sound preset'
+    if ($fixture) {
+        Click-Id 'StudioMode'
+        Wait-Until { (Find-Control $root 'EqValue').Current.Name -eq 'Wzorzec C' } 'Missing Studio C'
+        $saved=Get-Content -Raw $library | ConvertFrom-Json
+        if (!$saved.Studio -or $saved.StudioGains.Count -ne 10 -or ($saved.Gains -join ',') -ne '3,2,0,-1,0,1') { throw 'EQ migration' }
+        Click-Id 'ResetEqButton'
+        Wait-Until { (Find-Control $root 'EqValue').Current.Name -eq '0 dB' } 'Studio reset failed'
+        Click-Id 'StudioPreset0'
+        Wait-Until { (Find-Control $root 'EqValue').Current.Name -eq 'Wzorzec C' } 'Studio reference failed'
+        Click-Id 'ClassicMode'
+        Wait-Until { (Find-Control $root 'EqValue').Current.Name -eq 'Pełnia' } 'Classic not preserved'
+        Write-Output 'PASS Studio C, independent EQ memory, restore reference and return to classic.'
+    }
     Click-Id 'ResetEqButton'
     if ($fixture) {
         ((Find-Control $root 'DataSaver').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)).Toggle()

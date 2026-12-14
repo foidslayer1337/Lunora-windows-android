@@ -185,17 +185,22 @@
               <StackPanel>
                 <DockPanel><CheckBox DockPanel.Dock="Right" Name="EqOn" AutomationProperties.Name="Korektor dźwięku" Click="EqChanged"/>
                   <TextBlock Text="Korektor dźwięku" FontSize="20" FontWeight="SemiBold"/></DockPanel>
+                <WrapPanel Margin="0,12,0,3">
+                  <Button Name="ClassicMode" Content="Klasyczny" Padding="16,5" Margin="0,0,7,4" Click="SelectMode"/>
+                  <Button Name="StudioMode" Content="Studio C" Padding="16,5" Margin="0,0,7,4" Click="SelectMode"/>
+                </WrapPanel>
+                <TextBlock Name="ModeHint" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap"/>
                 <WrapPanel Name="PresetButtons" Margin="0,10,0,2"/>
                 <DockPanel Margin="0,0,0,2">
                   <TextBlock DockPanel.Dock="Right" Name="EqValue" Text="0 dB" Foreground="#75F4BA" FontWeight="SemiBold"/>
-                  <TextBlock Text="+12 dB" FontSize="11" Foreground="{StaticResource Muted}"/>
+                  <TextBlock Name="MaxGain" Text="+12 dB" FontSize="11" Foreground="{StaticResource Muted}"/>
                 </DockPanel>
                 <Canvas Name="EqCanvas" Background="Transparent" Height="155" Focusable="True" Cursor="Hand"
                     AutomationProperties.Name="Pasmo korektora. Strzałki w lewo i w prawo wybierają pasmo, w górę i w dół zmieniają poziom."
                     SizeChanged="EqSize" MouseLeftButtonDown="EqDown" MouseMove="EqMove" MouseLeftButtonUp="EqUp"
                     LostMouseCapture="EqLost" KeyDown="EqKey" GotKeyboardFocus="EqFocus" LostKeyboardFocus="EqFocus"/>
                 <UniformGrid Name="Bands" Columns="6" Margin="0,1,0,0"/>
-                <TextBlock Text="−12 dB" FontSize="11" Foreground="{StaticResource Muted}" Margin="0,3,0,6"/>
+                <TextBlock Name="MinGain" Text="−12 dB" FontSize="11" Foreground="{StaticResource Muted}" Margin="0,3,0,6"/>
                 <DockPanel LastChildFill="False">
                   <Button DockPanel.Dock="Right" Content="Wyzeruj" Name="ResetEqButton" Style="{StaticResource Quiet}" Click="ResetEq"/>
                   <Button Content="＋  Zapisz preset" Click="SavePreset"/>

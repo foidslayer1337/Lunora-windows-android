@@ -69,6 +69,12 @@ public sealed class Library
     public Dictionary<string,double[]> Presets { get; set; } = [];
     public bool Eq { get; set; } = true;
     public double[] Gains { get; set; } = new double[6];
+    // Keep classic settings intact when switching profiles or downgrading.
+    public bool Studio { get; set; }
+    public double[] StudioGains { get; set; } = AudioProfile.Reference();
+    public Dictionary<string,double[]> StudioPresets { get; set; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double[] ActiveGains => Studio ? StudioGains : Gains;
     public bool DataSaver { get; set; }
     public string DiscordId { get; set; } = "";
     public bool DiscordEnabled { get; set; }

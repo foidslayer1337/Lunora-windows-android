@@ -21,7 +21,7 @@ public sealed class Playback : IDisposable
     private string? warmKey;
     private long warmedAt;
     private readonly DispatcherTimer eqTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
-    private readonly double[] liveGains = new double[6];
+    private readonly double[] liveGains = new double[10];
     private bool started, failed, disposed;
     private List<Song> queue = [];
     private int index = -1;
@@ -266,10 +266,11 @@ public sealed class Playback : IDisposable
     }
     private void ApplyProfile(bool smooth = false)
     {
+        var targetBands = AudioProfile.Bands(library.ActiveGains, library.Eq);
         bool settled = true;
         for (int i = 0; i < liveGains.Length; ++i)
         {
-            double target = library.Eq ? Math.Clamp(library.Gains[i], -12, 12) : 0;
+            double target = targetBands[i];
             double delta = target - liveGains[i];
             if (smooth && Math.Abs(delta) > .1)
             {
@@ -279,7 +280,7 @@ public sealed class Playback : IDisposable
             else liveGains[i] = target;
         }
         if (settled || player == null) eqTimer.Stop();
-        if (player != null) AudioProfile.Apply(player, true, liveGains);
+        if (player != null) AudioProfile.ApplyBands(player, liveGains, library.Studio);
     }
     public void Dispose()
     {
