@@ -75,7 +75,7 @@ static void StudioCheck(LibVLC engine, int rate)
     {
         double value=0;
         for(int j=0;j<tones.Length;j++)
-            value+=750*Math.Sin(Math.Tau*tones[j]*i/rate + Math.PI*j*j/tones.Length);
+            value+=400*Math.Sin(Math.Tau*tones[j]*i/rate + Math.PI*j*j/tones.Length);
         samples[i]=checked((short)value);
     }
     string path=Path.GetTempFileName();
