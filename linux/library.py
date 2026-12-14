@@ -30,7 +30,7 @@ def clock(seconds):
 class Library:
     def __init__(self, path=DATA/"library.json"):
         self.path = path
-        self.state = dict(lists=[], stats={}, volume=.75, saver=False, discord_id="", discord_enabled=False, enabled=True,
+        self.state = dict(lists=[], stats={}, volume=.75, normalize=True, saver=False, discord_id="", discord_enabled=False, enabled=True,
                           eq=[0]*6, presets={}, studio=False, studio_eq=STUDIO_PRESETS["Wzorzec C"].copy(),
                           studio_presets={})
         if path.exists():

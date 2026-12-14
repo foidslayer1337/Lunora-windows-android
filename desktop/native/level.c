@@ -4,6 +4,8 @@
 #define MODULE_STRING "lunoralevel"
 #define MODULE_NAME lunoralevel
 #define __PLUGIN__ 1
+#include <winsock2.h>
+#define poll WSAPoll
 #include <vlc_common.h>
 #include <vlc_plugin.h>
 #include <vlc_aout.h>
