@@ -84,6 +84,7 @@ class Player:
             "volume name=headroom ! equalizer-nbands name=eq ! lunorastudio name=studio ! audioconvert", True)
         self.headroom = self.filters.get_by_name("headroom")
         self.studio = self.filters.get_by_name("studio")
+        self.studio.set_property("normalize", library.state["normalize"])
         self.studio_gains = [0.]*10
         self.eq = self.filters.get_by_name("eq")
         self.eq.set_property("num-bands", len(BANDS))

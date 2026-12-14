@@ -199,6 +199,12 @@ pad.remove_probe(probe)
 p.stop()
 print("PASS rapid skip, stale EOS and late lookup, 1 kHz RMS flat/cut/reset",flat,cut,reset)
 w.show_page("eq")
+assert w.normalize.get_active()
+w.normalize.set_active(False)
+assert Library().state["normalize"] is False
+w.normalize.set_active(True)
+assert Library().state["normalize"] is True and abs(p.pipe.get_property("volume")-.42)<.001
+print("PASS volume leveling toggle and unchanged manual volume")
 assert not w.saver.get_active()
 w.saver.set_active(True)
 assert Library().state["saver"]

@@ -7,22 +7,24 @@ using System.Text.Json;
 
 DiscordCheck();
 Core.Initialize();
-using var engine = new LibVLC(AudioProfile.IsoBands, "--no-video");
+using var engine = new LibVLC(AudioProfile.IsoBands, TrackLevel.Filter, "--no-video");
+TrackLevel.SetEnabled(false);
 foreach (int rateHz in new[]{44100,48000}) StudioCheck(engine, rateHz);
 var path = Path.GetTempFileName();
 try
 {
     const int rate = 48000, count = rate * 2;
-    using (var file = new BinaryWriter(File.Create(path)))
+    void Tone(int amplitude)
     {
+        using var file = new BinaryWriter(File.Create(path));
         file.Write("RIFF"u8); file.Write(36 + count * 2); file.Write("WAVEfmt "u8);
         file.Write(16); file.Write((short)1); file.Write((short)1); file.Write(rate);
         file.Write(rate * 2); file.Write((short)2); file.Write((short)16);
         file.Write("data"u8); file.Write(count * 2);
         for (int i = 0; i < count; ++i)
-            file.Write((short)(12000 * Math.Sin(Math.Tau * 1000 * i / rate)));
+            file.Write((short)(amplitude * Math.Sin(Math.Tau * 1000 * i / rate)));
     }
-
+    Tone(12000);
     double Measure(bool enabled, params double[] gains)
     {
         using var player = new MediaPlayer(engine);
@@ -61,6 +63,19 @@ try
     if (off < 8200 || off > 8700 || Math.Abs(flat/off-1) > .01 ||
         cut/off < .47 || cut/off > .54 || Math.Abs(bass/off-1) > .04 ||
         boost/off < .97 || boost/off > 1.05) throw new Exception("EQ response outside tolerance");
+
+    TrackLevel.SetEnabled(true);
+    var loud = Measure(false, 0,0,0,0,0,0);
+    Tone(3000);
+    var quiet = Measure(false, 0,0,0,0,0,0);
+    var eqQuiet = Measure(true, 0,0,0,2,0,0);
+    TrackLevel.SetEnabled(false);
+    var raw = Measure(false, 0,0,0,0,0,0);
+    Console.WriteLine($"Level PCM original {off:F0}/{raw:F0} normalized {loud:F0}/{quiet:F0}, EQ {eqQuiet:F0}");
+    if (Math.Abs(off/raw-4)>.03 || Math.Abs(20*Math.Log10(loud/quiet))>1.3 ||
+        Math.Abs(20*Math.Log10(loud/eqQuiet))>1.3 || loud<3300 || loud>4900)
+        throw new Exception("Track leveling failed");
+    Console.WriteLine("PASS automatic level, bypass, EQ and independent track analysis");
 }
 finally { File.Delete(path); }
 

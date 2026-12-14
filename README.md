@@ -8,8 +8,8 @@ A lightweight music player for iOS, Android, Windows and Linux. Play local files
 | --- | --- | --- |
 | iOS / iPadOS 15+ | [Unsigned IPA](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/ios-v2.2.1/Lunora-iOS-2.2.1-unsigned.ipa) | [Sign and install the app](#ios) using your Apple account. |
 | Android | [APK](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.2.1/Lunora.apk) | Install over your existing version. If the signatures differ, keep the old app and follow the [migration guide](#android). |
-| Windows x64 | [ZIP](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v2.4.0/Lunora-Windows-2.4.0-x64.zip) | Extract the entire folder and run `Lunora.exe`. |
-| Linux x86_64 | [Flatpak](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v2.4.0/Lunora-Linux-2.4.0-x86_64.flatpak) | Open in your software manager or [install from the terminal](#linux). |
+| Windows x64 | [ZIP](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v2.4.1/Lunora-Windows-2.4.1-x64.zip) | Extract the entire folder and run `Lunora.exe`. |
+| Linux x86_64 | [Flatpak](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v2.4.1/Lunora-Linux-2.4.1-x86_64.flatpak) | Open in your software manager or [install from the terminal](#linux). |
 
 [All current releases](https://github.com/foidslayer1337/Lunora-windows-android/releases) · The app interface is in Polish.
 
@@ -30,6 +30,12 @@ On Windows open **Odtwarzacz**. On Linux open **Korektor**. Scroll down to **Ust
 Lunora prefers the highest available stream by default. **Oszczędzaj dane** targets 96 kb/s. The selection takes effect when the next track loads, including when you restart a track. The available formats depend on the recording. Local files play from disk in either mode.
 
 Try **Pełnia** for a little more bass and a gentle treble lift. Use **Płasko** to compare at the same listening volume. Your existing EQ settings stay in place until you change them.
+
+### Volume leveling
+
+**Wyrównuj głośność** is on by default for Windows and Linux. It measures the music as it plays, after the equalizer, and adjusts gain independently for each track. It works for streams and local files without downloading a second copy. The first seconds and very quiet intros can still differ in level.
+
+The player ignores silence, limits increases to 9 dB and applies the same gain to both stereo channels. A sample-peak guard handles sudden peaks. To hear the original levels, turn off **Wyrównuj głośność** in **Ustawienia**. This option is saved separately from the volume slider and EQ presets.
 
 ### Studio C on Windows and Linux
 
@@ -86,7 +92,7 @@ Run these commands in the directory containing the downloaded bundle. Flatpak an
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 flatpak install --user flathub org.gnome.Platform//50
-flatpak install --user --bundle ./Lunora-Linux-2.4.0-x86_64.flatpak
+flatpak install --user --bundle ./Lunora-Linux-2.4.1-x86_64.flatpak
 flatpak run io.github.foidslayer1337.Lunora
 ```
 
@@ -102,6 +108,8 @@ The Linux library is stored in `~/.var/app/io.github.foidslayer1337.Lunora/data/
 | Android | [Gradle project](app/) | [APK build and emulator tests](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/android.yml) |
 | Windows | [C# and WPF](desktop/) | [Windows build and playback tests](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/windows.yml) |
 | Linux | [Python, C, GTK 4 and GStreamer](linux/) | [Flatpak installation and playback tests](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/linux.yml) |
+
+The Windows workflow builds the leveler with MinGW-w64 and the pinned VLC 3.0.24 headers before running .NET. For local builds, check out the matching [VLC source](https://github.com/videolan/vlc/tree/6de05adcbaf2e8b85fe86aad4169393098628119) at `vlc-sdk` and run the native build command in [windows.yml](.github/workflows/windows.yml) from the project root first.
 
 To build the Linux bundle, run `bash linux/package.sh` from the repository root on x86_64 Linux with Flatpak, curl, SVG support, a C11 compiler, pkg-config and GStreamer audio development headers (gstreamer-audio-1.0). The build bundles the native Studio C filter inside the app. It does not install a system-wide plugin. The script verifies the SHA-256 checksum of [yt-dlp](https://github.com/yt-dlp/yt-dlp), which runs in a separate process during search and stream resolution. Lunora prepares the next stream URL without downloading the entire queue.
 

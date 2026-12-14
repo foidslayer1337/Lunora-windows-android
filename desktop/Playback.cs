@@ -12,7 +12,7 @@ public sealed class Playback : IDisposable
     private readonly Lazy<Task<LibVLC>> engine = new(() => Task.Run(() =>
     {
         Core.Initialize();
-        return new LibVLC(AudioProfile.IsoBands, "--no-video", "--no-spu", "--no-video-title-show", "--network-caching=350",
+        return new LibVLC(AudioProfile.IsoBands, TrackLevel.Filter, "--no-video", "--no-spu", "--no-video-title-show", "--network-caching=350",
             "--prefetch-buffer-size=128", "--prefetch-read-size=16384", "--adaptive-maxbuffer=8000");
     }));
     private MediaPlayer? player;
@@ -48,6 +48,7 @@ public sealed class Playback : IDisposable
     {
         this.catalog = catalog;
         catalog.DataSaver = library.DataSaver;
+        TrackLevel.SetEnabled(library.Normalize);
         this.library = library;
         library.Volume = Math.Clamp(library.Volume, 0, 100);
         this.dispatcher = dispatcher;

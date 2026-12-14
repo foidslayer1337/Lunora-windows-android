@@ -589,6 +589,14 @@ class Window(Gtk.ApplicationWindow):
 
     def playback_settings(self):
         state = self.lib.state
+        self.normalize = Gtk.Switch(active=state["normalize"], valign=Gtk.Align.CENTER)
+
+        def level_changed(toggle, _):
+            state["normalize"] = toggle.get_active()
+            self.player.studio.set_property("normalize", state["normalize"])
+            self.lib.commit()
+
+        self.normalize.connect("notify::active", level_changed)
         self.saver = Gtk.Switch(active=state["saver"], valign=Gtk.Align.CENTER)
         quality = label("", "bold", True)
         self.stream_label = label(self.player.format or "Brak aktywnego strumienia", "accent")
@@ -633,6 +641,8 @@ class Window(Gtk.ApplicationWindow):
         self.body.append(box(label("Ustawienia", "headline"),
             box(quality,label("Oszczędzaj dane"),self.saver),self.stream_label,
             hint("Zmiana jakości od następnego uruchomienia utworu."),
+            box(label("Wyrównuj głośność","bold",True),self.normalize),
+            hint("Dopasowuje poziom kolejnych utworów podczas odtwarzania. Pierwsze sekundy mogą się różnić."),
             box(label("Discord Rich Presence","bold",True), label("Udostępniaj"),self.share),
             hint("Pokaż tytuł, wykonawcę i czas odtwarzania na swoim profilu Discord."),
             box(self.discord_id,button("Zapisz ID",apply),link),

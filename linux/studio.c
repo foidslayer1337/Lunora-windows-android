@@ -1,20 +1,29 @@
 /* In-place stereo/multichannel filter for Lunora's private GStreamer bin. */
 #include <gst/audio/gstaudiofilter.h>
 #include "studio.h"
+#include "../audio/level.h"
 
 typedef struct {
     GstAudioFilter parent;
     Studio dsp;
     Mix target;
+    TrackLevel level;
+    gboolean normalize;
 } LunoraStudio;
 
 typedef GstAudioFilterClass LunoraStudioClass;
 G_DEFINE_TYPE(LunoraStudio, lunora_studio, GST_TYPE_AUDIO_FILTER)
 
-enum { PROP_GAINS=1 };
+enum { PROP_GAINS=1, PROP_NORMALIZE };
 
 static void set_gains(GObject *object, guint prop, const GValue *value, GParamSpec *spec) {
     LunoraStudio *self=(LunoraStudio *)object;
+    if (prop==PROP_NORMALIZE) {
+        GST_OBJECT_LOCK(self);
+        self->normalize=g_value_get_boolean(value);
+        GST_OBJECT_UNLOCK(self);
+        return;
+    }
     if (prop!=PROP_GAINS) {
         G_OBJECT_WARN_INVALID_PROPERTY_ID(object,prop,spec);
         return;
@@ -38,7 +47,9 @@ static void set_gains(GObject *object, guint prop, const GValue *value, GParamSp
 static gboolean setup(GstAudioFilter *filter, const GstAudioInfo *info) {
     int channels=GST_AUDIO_INFO_CHANNELS(info);
     if (channels<1 || channels>CHANNELS || GST_AUDIO_INFO_RATE(info)<44100) return FALSE;
-    studio_setup(&((LunoraStudio *)filter)->dsp,GST_AUDIO_INFO_RATE(info),channels);
+    LunoraStudio *self=(LunoraStudio *)filter;
+    studio_setup(&self->dsp,GST_AUDIO_INFO_RATE(info),channels);
+    level_setup(&self->level,GST_AUDIO_INFO_RATE(info),channels);
     return TRUE;
 }
 
@@ -47,10 +58,13 @@ static GstFlowReturn process(GstBaseTransform *base, GstBuffer *buffer) {
     if (GST_BUFFER_FLAG_IS_SET(buffer,GST_BUFFER_FLAG_DISCONT)) studio_reset(&self->dsp);
     GST_OBJECT_LOCK(self);
     Mix goal=self->target;
+    gboolean normalize=self->normalize;
     GST_OBJECT_UNLOCK(self);
     GstMapInfo map;
     if (!gst_buffer_map(buffer,&map,GST_MAP_READWRITE)) return GST_FLOW_ERROR;
-    studio_process(&self->dsp,goal,(float *)map.data,map.size/(sizeof(float)*self->dsp.channels));
+    size_t frames=map.size/(sizeof(float)*self->dsp.channels);
+    studio_process(&self->dsp,goal,(float *)map.data,frames);
+    level_process(&self->level,(float *)map.data,frames,normalize);
     gst_buffer_unmap(buffer,&map);
     return GST_FLOW_OK;
 }
@@ -58,6 +72,9 @@ static GstFlowReturn process(GstBaseTransform *base, GstBuffer *buffer) {
 static void lunora_studio_class_init(LunoraStudioClass *klass) {
     GObjectClass *object=G_OBJECT_CLASS(klass);
     object->set_property=set_gains;
+    g_object_class_install_property(object,PROP_NORMALIZE,
+        g_param_spec_boolean("normalize","Volume leveling","Balance successive tracks",FALSE,
+                             G_PARAM_WRITABLE|G_PARAM_STATIC_STRINGS));
     g_object_class_install_property(object,PROP_GAINS,
         g_param_spec_string("gains","Gains","Ten ISO gains in dB, comma separated",
                             NULL,G_PARAM_WRITABLE|G_PARAM_STATIC_STRINGS));
@@ -82,5 +99,5 @@ static gboolean register_filter(GstPlugin *plugin) {
 
 #define PACKAGE "lunora"
 GST_PLUGIN_DEFINE(GST_VERSION_MAJOR,GST_VERSION_MINOR,lunorastudio,"Studio C",
-                  register_filter,"2.4.0","Proprietary","Lunora",
+                  register_filter,"2.4.1","Proprietary","Lunora",
                   "https://github.com/foidslayer1337/Lunora-windows-android")
