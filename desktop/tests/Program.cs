@@ -8,6 +8,7 @@ using System.Text.Json;
 DiscordCheck();
 Core.Initialize();
 using var engine = new LibVLC(AudioProfile.IsoBands, "--no-video");
+foreach (int rateHz in new[]{44100,48000}) StudioCheck(engine, rateHz);
 var path = Path.GetTempFileName();
 try
 {
@@ -62,6 +63,83 @@ try
         boost/off < .97 || boost/off > 1.05) throw new Exception("EQ response outside tolerance");
 }
 finally { File.Delete(path); }
+
+static void StudioCheck(LibVLC engine, int rate)
+{
+    // One-second, integer-cycle test tones let us measure each band separately
+    // through the shipped VLC filters, with no network or sound card.
+    int[] tones = Enumerable.Range(0,125).Select(i=>(int)Math.Round(25*Math.Pow(720,i/124d)))
+        .Concat(new[]{60,125,250,500,750,1000,2000,3000,4000,8000,16000}).Distinct().Order().ToArray();
+    var samples = new short[rate];
+    for(int i=0;i<rate;i++)
+    {
+        double value=0;
+        for(int j=0;j<tones.Length;j++)
+            value+=750*Math.Sin(Math.Tau*tones[j]*i/rate + Math.PI*j*j/tones.Length);
+        samples[i]=checked((short)value);
+    }
+    string path=Path.GetTempFileName();
+    try
+    {
+        using (var file = new BinaryWriter(File.Create(path)))
+        {
+            file.Write("RIFF"u8); file.Write(36+rate*4); file.Write("WAVEfmt "u8);
+            file.Write(16); file.Write((short)1); file.Write((short)1); file.Write(rate);
+            file.Write(rate*2); file.Write((short)2); file.Write((short)16);
+            file.Write("data"u8); file.Write(rate*4);
+            for(int i=0;i<rate*2;i++) file.Write(samples[i%rate]);
+        }
+        double[] Spectrum(double[] curve)
+        {
+            using var player=new MediaPlayer(engine);
+            using var media=new Media(engine,path,FromType.FromPath);
+            using var done=new ManualResetEventSlim();
+            player.Media=media;
+            player.SetAudioFormat("S16N",(uint)rate,1);
+            var pcm=new List<short>();
+            player.SetAudioCallbacks((_,data,n,_)=>{
+                var buf=new short[n];
+                Marshal.Copy(data,buf,0,(int)n);
+                pcm.AddRange(buf);
+                if(pcm.Count>=rate*3/2) done.Set();
+            },null,null,null,null);
+            AudioProfile.Apply(player,true,curve);
+            if(!player.Play() || !done.Wait(10000)) throw new Exception("No spectrum");
+            player.Stop();
+            if(pcm.Any(x=>x is short.MinValue or short.MaxValue)) throw new Exception("Clipped test tones");
+            return tones.Select(hz=>{
+                double a=0,b=0;
+                for(int i=0;i<rate;i++)
+                {
+                    var (s,c)=Math.SinCos(Math.Tau*hz*i/rate);
+                    a+=pcm[i+rate/2]*s; b+=pcm[i+rate/2]*c;
+                }
+                return 10*Math.Log10(a*a+b*b);
+            }).ToArray();
+        }
+        var original=Spectrum([12,10,-4,0,-6,12]);
+        var profile=AudioProfile.Reference();
+        var studio=Spectrum(profile);
+        var delta=studio.Zip(original,(a,b)=>a-b).ToArray();
+        // Piecewise linear target in dB. Fit spectral shape independently of volume.
+        double[] points=[0,25,60,95,135,210,320,470,750,1200,1550,2050,3000,4200,8000,11000,13000,16000,24000];
+        double[] db=[0,0,-1.5,-1.5,2.3,1.8,-1,1,3.8,1.6,0,-5,-8,-10,-10.6,-10.4,-7,-6,-6];
+        double Target(int hz)
+        {
+            int k=Array.FindIndex(points,v=>v>=hz);
+            return db[k-1]+(db[k]-db[k-1])*(hz-points[k-1])/(points[k]-points[k-1]);
+        }
+        var error=delta.Zip(tones,(v,hz)=>v-Target(hz)).ToArray();
+        var offset=error.Average();
+        var rms=Math.Sqrt(error.Average(e=>(e-offset)*(e-offset)));
+        Console.WriteLine($"Studio {rate} Hz: trim {AudioProfile.Headroom(profile):F2} dB, offset {offset:F2} dB, RMS error {rms:F2} dB");
+        Console.WriteLine($"CURVE {rate} "+string.Join(" ",tones.Select((f,i)=>FormattableString.Invariant($"{f}:{delta[i]:F3}"))));
+        if(!double.IsFinite(rms) || rms>1.15 || Math.Abs(offset)>3.5) throw new Exception("Unexpected Studio response");
+        if(AudioProfile.Bands(profile,false).Any(v=>v!=0) || AudioProfile.Headroom(new double[10])!=0 ||
+            AudioProfile.Headroom(Enumerable.Repeat(20d,10).ToArray())<=20) throw new Exception("Studio bypass/headroom");
+    }
+    finally { File.Delete(path); }
+}
 
 static void DiscordCheck()
 {
