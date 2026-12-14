@@ -11,6 +11,7 @@ for ext in mp3 flac ogg m4a; do
   ffmpeg -loglevel error -f lavfi -i 'sine=frequency=660:duration=2' -metadata title="Lunora-$ext" "linux/tests/check.$ext"
 done
 flatpak run "${opts[@]}" --filesystem="$PWD/linux/tests:ro" --command=python3 "$id" -u "$PWD/linux/tests/discord_check.py"
+flatpak run "${opts[@]}" --filesystem="$PWD/linux/tests:ro" --command=python3 "$id" -u "$PWD/linux/tests/studio_check.py"
 parec --device=lunora.monitor --raw --format=s16le --channels=1 --rate=8000 > "$RUNNER_TEMP/monitor.raw" &
 monitor=$!
 timeout 300 flatpak run "${opts[@]}" --filesystem="$PWD/linux/tests:ro" --command=python3 "$id" -u "$PWD/linux/tests/installed.py"

@@ -241,6 +241,45 @@ click(w.body,"Trening")
 assert p.eq.get_child_by_index(3).get_property("gain")==-4
 assert w.enabled.get_active()
 print("PASS mobile EQ, graph input, keyboard, reset, bypass and saved presets")
+classic = lib.state["eq"].copy()
+reference = [14.9,10.9,15.5,-14.3,1.5,2.5,-5.5,-1.1,3.2,7.6]
+assert not lib.state["studio"]
+p.start(w.results, 0)
+wait(lambda:p.position>.15)
+click(w.body,"Studio C")
+wait(lambda:p.ramp is None)
+assert p.active and p.studio_gains==reference
+assert all(b.get_property("gain")==0 for b in p.bands)
+assert abs(p.headroom.get_property("volume")-1)<.001
+assert abs(p.pipe.get_property("volume")-.42)<.001
+assert Library().state["studio"] and w.eq_value.get_text()=="Wzorzec C"
+width, height = w.eq_graph.get_width(),w.eq_graph.get_height()
+w.eq_drag.emit("drag-begin",width*.95,10+12*(height-20)/40)
+w.eq_drag.emit("drag-end",0.,0.)
+w.eq_keys.emit("key-pressed",main.Gdk.KEY_Up,0,main.Gdk.ModifierType(0))
+wait(lambda:p.ramp is None)
+assert p.studio_gains[-1]==9 and w.eq_value.get_text()=="16 kHz · +9 dB"
+w.enabled.set_active(False)
+wait(lambda:p.ramp is None)
+assert not any(p.studio_gains) and not any(b.get_property("gain") for b in p.bands)
+p.stop()
+click(w.body,"Zapisz preset")
+enter("Trening")
+assert Library().state["studio_presets"]["Trening"][-1]==9
+click(w.body,"Wyzeruj")
+assert not any(lib.state["studio_eq"])
+click(w.body,"Trening")
+assert p.studio_gains[-1]==9 and w.enabled.get_active()
+click(w.body,"Klasyczny")
+assert lib.state["eq"]==classic and lib.state["presets"]["Trening"]==classic
+assert not any(p.studio_gains)
+click(w.body,"Studio C")
+assert p.studio_gains[-1]==9
+click(w.body,"Wzorzec C")
+assert p.studio_gains==reference and Library().state["studio_eq"]==reference
+click(w.body,"Klasyczny")
+assert not Library().state["studio"] and lib.state["eq"]==classic
+print("PASS Studio C live switching, bypass, tenth band, separate preset stores and reference")
 w.show_page("lists")
 click(w.tools,"Nowa playlista")
 enter("A")

@@ -12,6 +12,8 @@ import catalog
 from library import BANDS, CACHE
 
 Gst.init(None)
+# Load this exact bundled plugin without modifying the system plugin search path.
+STUDIO_PLUGIN = Gst.Plugin.load_file(str(Path(__file__).with_name("libgstlunorastudio.so").resolve()))
 
 
 def background(fn, ok, fail):
@@ -79,8 +81,10 @@ class Player:
         # Nyquist even for low-rate sources. Headroom is independent of the UI volume.
         self.filters = Gst.parse_bin_from_description(
             "audioconvert ! audioresample quality=8 ! audio/x-raw,format=F32LE,rate=(int)[44100,2147483647] ! "
-            "volume name=headroom ! equalizer-nbands name=eq ! audioconvert", True)
+            "volume name=headroom ! equalizer-nbands name=eq ! lunorastudio name=studio ! audioconvert", True)
         self.headroom = self.filters.get_by_name("headroom")
+        self.studio = self.filters.get_by_name("studio")
+        self.studio_gains = [0.]*10
         self.eq = self.filters.get_by_name("eq")
         self.eq.set_property("num-bands", len(BANDS))
         self.bands = [self.eq.get_child_by_index(i) for i in range(len(BANDS))]
@@ -111,17 +115,21 @@ class Player:
 
     def equalize(self):
         state = self.lib.state
-        self.target = [max(-12., min(12., g)) if state["enabled"] else 0.
+        # Always fade the inactive EQ back to unity. Never stack two saved curves.
+        classic = state["enabled"] and not state["studio"]
+        studio = state["enabled"] and state["studio"]
+        self.target = [max(-12., min(12., g)) if classic else 0.
                        for g in state["eq"]]
         if len(self.target) != len(BANDS):
             self.target = [0.] * len(BANDS)
+        self.target += [max(-20., min(20., g)) if studio else 0. for g in state["studio_eq"]]
         if not self.ready:
             self.apply_bands(self.target)
         elif self.ramp is None:
             self.ramp = GLib.timeout_add(16, self.ramp_step)
 
     def ramp_step(self):
-        values = [b.get_property("gain") for b in self.bands]
+        values = [b.get_property("gain") for b in self.bands] + self.studio_gains
         gains = [t if abs(t-v) <= .1 else v + .6*(t-v) for v, t in zip(values, self.target)]
         self.apply_bands(gains)
         if gains == self.target:
@@ -130,6 +138,11 @@ class Player:
         return True
 
     def apply_bands(self, gains):
+        studio = gains[len(BANDS):]
+        gains = gains[:len(BANDS)]
+        if studio != self.studio_gains:
+            self.studio.set_property("gains", ",".join(map(str,studio)))
+            self.studio_gains = studio
         # Reduce gain before boosting bands and restore it only after cuts.
         factor = 10 ** (-max(0., *gains)/20)
         old = self.headroom.get_property("volume")
