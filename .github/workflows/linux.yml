@@ -26,7 +26,7 @@ jobs:
         run: |
           desktop-file-validate linux/lunora.desktop
           bash linux/package.sh
-          flatpak --user install --bundle -y --noninteractive Lunora-Linux-2.2.3-x86_64.flatpak
+          flatpak --user install --bundle -y --noninteractive Lunora-Linux-2.3.0-x86_64.flatpak
           flatpak info io.github.foidslayer1337.Lunora
       - name: Test installed Flatpak
         run: |
@@ -37,11 +37,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=linux-v2.2.3
-          file=Lunora-Linux-2.2.3-x86_64.flatpak
+          tag=linux-v2.3.0
+          file=Lunora-Linux-2.3.0-x86_64.flatpak
           sha256sum "$file" > "$file.sha256"
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Lunora 2.2.3 · Linux x86_64" --notes "Open the .flatpak file in your software manager or follow the [installation instructions](https://github.com/foidslayer1337/Lunora-windows-android#linux). The first installation may download the shared GNOME 50 runtime. This version adds a draggable six-band EQ curve, mobile presets, live gain readouts and keyboard controls."
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Lunora 2.3.0 · Linux x86_64" --notes "Open the .flatpak file in your software manager or follow the [installation instructions](https://github.com/foidslayer1337/Lunora-windows-android#linux). The first installation may download the shared GNOME 50 runtime. Lunora now prefers the highest available SoundCloud stream. Try the Pełnia preset for a little more bass. Data Saver and Discord sharing are optional. [Set up Discord Rich Presence](https://github.com/foidslayer1337/Lunora-windows-android#discord-rich-presence)."
             gh release upload "$tag" "$file" "$file.sha256"
             gh release edit "$tag" --draft=false --latest=false
           elif [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true ]; then

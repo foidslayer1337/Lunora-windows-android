@@ -8,8 +8,8 @@ A lightweight music player for iOS, Android, Windows and Linux. Play local files
 | --- | --- | --- |
 | iOS / iPadOS 15+ | [Unsigned IPA](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/ios-v2.2.1/Lunora-iOS-2.2.1-unsigned.ipa) | [Sign and install the app](#ios) using your Apple account. |
 | Android | [APK](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.2.1/Lunora.apk) | Install over your existing version. If the signatures differ, keep the old app and follow the [migration guide](#android). |
-| Windows x64 | [ZIP](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v2.2.3/Lunora-Windows-2.2.3-x64.zip) | Extract the entire folder and run `Lunora.exe`. |
-| Linux x86_64 | [Flatpak](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v2.2.3/Lunora-Linux-2.2.3-x86_64.flatpak) | Open in your software manager or [install from the terminal](#linux). |
+| Windows x64 | [ZIP](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v2.3.0/Lunora-Windows-2.3.0-x64.zip) | Extract the entire folder and run `Lunora.exe`. |
+| Linux x86_64 | [Flatpak](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v2.3.0/Lunora-Linux-2.3.0-x86_64.flatpak) | Open in your software manager or [install from the terminal](#linux). |
 
 [All current releases](https://github.com/foidslayer1337/Lunora-windows-android/releases) · The app interface is in Polish.
 
@@ -22,6 +22,26 @@ A lightweight music player for iOS, Android, Windows and Linux. Play local files
 - **Listening stats** show your total listening time and your top track by time played on each device.
 
 Track availability depends on the provider and your region. Changes to the public catalog or preview pages may affect search and imports.
+
+## Desktop audio
+
+On Windows open **Odtwarzacz**. On Linux open **Korektor**. Scroll down to **Ustawienia** to see the current source, codec and bitrate when reported by SoundCloud.
+
+Lunora prefers the highest available stream by default. **Oszczędzaj dane** targets 96 kb/s. The selection takes effect when the next track loads, including when you restart a track. The available formats depend on the recording. Local files play from disk in either mode.
+
+Try **Pełnia** for a little more bass and a gentle treble lift. Use **Płasko** to compare at the same listening volume. Your existing EQ settings stay in place until you change them.
+
+## Discord Rich Presence
+
+Sharing is off by default. When enabled, Lunora sends the track title, artist and playback timing to the local Discord desktop client. This includes music from local files. Pausing playback clears the activity.
+
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications), select **New Application** and name it **Lunora**.
+2. Copy the **Application ID** from **General Information**. Keep your tokens and client secret private.
+3. Start Discord on your computer. On Linux, launch Discord before the Lunora Flatpak so the socket is available.
+4. Open [desktop audio settings](#desktop-audio) and paste the ID under **Discord Rich Presence**. Select **Zapisz ID**, then enable **Udostępniaj**.
+5. Play a track and look for **Połączono**. If your activity is hidden, check activity sharing in Discord's privacy settings.
+
+The ID stays in your local settings. Turn off **Udostępniaj** to stop sharing. Clear the field and select **Zapisz ID** to forget the ID.
 
 ## iOS
 
@@ -56,7 +76,7 @@ Run these commands in the directory containing the downloaded bundle. Flatpak an
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 flatpak install --user flathub org.gnome.Platform//50
-flatpak install --user --bundle ./Lunora-Linux-2.2.3-x86_64.flatpak
+flatpak install --user --bundle ./Lunora-Linux-2.3.0-x86_64.flatpak
 flatpak run io.github.foidslayer1337.Lunora
 ```
 

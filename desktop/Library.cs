@@ -69,6 +69,9 @@ public sealed class Library
     public Dictionary<string,double[]> Presets { get; set; } = [];
     public bool Eq { get; set; } = true;
     public double[] Gains { get; set; } = new double[6];
+    public bool DataSaver { get; set; }
+    public string DiscordId { get; set; } = "";
+    public bool DiscordEnabled { get; set; }
     public int Volume { get; set; } = 75;
     public static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Lunora");
     private static string Store => Path.Combine(Folder,"library.json");

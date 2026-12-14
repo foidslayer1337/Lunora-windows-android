@@ -27,6 +27,13 @@ public sealed class Playback : IDisposable
     private int index = -1;
     public Playlist? Owner { get; private set; }
     public Song? Current { get; private set; }
+    public string Format { get; private set; } = "";
+    public void SetDataSaver(bool saver)
+    {
+        library.DataSaver = catalog.DataSaver = saver;
+        DropWarm();
+        PrepareNext();
+    }
     public bool CanNext => Current != null && index + 1 < queue.Count;
     public bool CanPrev => index > 0;
     public bool Playing => player?.IsPlaying == true;
@@ -40,6 +47,7 @@ public sealed class Playback : IDisposable
     public Playback(Catalog catalog, Library library, Dispatcher dispatcher)
     {
         this.catalog = catalog;
+        catalog.DataSaver = library.DataSaver;
         this.library = library;
         library.Volume = Math.Clamp(library.Volume, 0, 100);
         this.dispatcher = dispatcher;
@@ -126,6 +134,7 @@ public sealed class Playback : IDisposable
         DropWarm();
         if (Current != null) { Current.Playing = false; Current.Current = false; }
         RetirePlayer();
+        Format = "";
         index = pos; Current = song; Wanted = true; failed = started = false;
         song.Current = true; song.Playing = true;
         var decoder = engine.Value;
@@ -138,6 +147,7 @@ public sealed class Playback : IDisposable
             var vlc = await decoder;
             await retiring;
             ct.ThrowIfCancellationRequested();
+            Format = info.Format;
             if (info.Image.Length > 0) song.Image = info.Image;
             using var media = OpenMedia(vlc, song, info);
             var current = new MediaPlayer(vlc);

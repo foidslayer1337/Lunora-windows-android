@@ -202,6 +202,29 @@
                 </DockPanel>
               </StackPanel>
             </Border>
+            <Border CornerRadius="18" Background="#1B2827" BorderBrush="#32D7FFEE" BorderThickness="1" Padding="18" Margin="0,12,0,8">
+              <StackPanel>
+                <TextBlock Text="Ustawienia" FontSize="20" FontWeight="SemiBold"/>
+                <DockPanel Margin="0,10,0,3">
+                  <CheckBox DockPanel.Dock="Right" Name="DataSaver" Content="Oszczędzaj dane" Checked="QualityChanged" Unchecked="QualityChanged"/>
+                  <TextBlock Name="QualityLabel" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                </DockPanel>
+                <TextBlock Name="StreamLabel" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12"/>
+                <Border Height="1" Background="#28FFFFFF" Margin="0,14"/>
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Name="ShareDiscord" Content="Udostępniaj" Checked="DiscordChanged" Unchecked="DiscordChanged"/>
+                  <TextBlock Text="Discord Rich Presence" FontWeight="SemiBold"/>
+                </DockPanel>
+                <TextBlock Text="Pokaż tytuł, wykonawcę i czas odtwarzania na swoim profilu Discord." TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,6"/>
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Content="Portal Discord ↗" Click="OpenDiscord" Margin="8,0,0,0"/>
+                  <Button DockPanel.Dock="Right" Content="Zapisz ID" Name="SaveDiscord" Click="DiscordChanged" Margin="8,0,0,0"/>
+                  <TextBox Name="DiscordId" MaxLength="20" AutomationProperties.Name="Discord Application ID" ToolTip="Application ID"/>
+                </DockPanel>
+                <TextBlock Text="W portalu wybierz New Application, utwórz Lunorę, skopiuj Application ID z General Information i wklej powyżej. Kliknij „Zapisz ID”, włącz „Udostępniaj” i uruchom Discord na komputerze. Użyj tylko Application ID." TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,8"/>
+                <TextBlock Name="DiscordStatus" TextWrapping="Wrap" Foreground="{StaticResource Mint}"/>
+              </StackPanel>
+            </Border>
           </StackPanel>
         </ScrollViewer>
       </Grid>

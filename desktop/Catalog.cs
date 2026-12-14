@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 using System.Globalization;
 namespace Lunora;
 
-public sealed record StreamInfo(string Url,string Image,string UserAgent,string Referer);
+public sealed record StreamInfo(string Url,string Image,string UserAgent,string Referer, string Format = "Plik lokalny");
 public sealed class Catalog
 {
     internal static readonly HttpClient Http=new() { Timeout=TimeSpan.FromSeconds(18) };
@@ -105,21 +105,38 @@ public sealed class Catalog
                     .Take(18).Select(t => t.GetString()!).ToArray() : []
         };
     }
+    public bool DataSaver { get; set; }
+    internal static string SortOrder(bool saver) =>
+        saver ? "abr:96,tbr:96,+size,proto" : "quality,abr,tbr,asr,proto";
+    internal static string FormatLabel(JsonElement root)
+    {
+        string codec = Text(root, "acodec");
+        if (codec is "" or "none" or "unknown") codec = Text(root, "ext");
+        if (codec.StartsWith("mp4a")) codec = "AAC";
+        var label = "SoundCloud" + (codec.Length > 0 ? " · " + codec.ToUpperInvariant() : "");
+        foreach (var key in new[] { "abr", "tbr" })
+            if (root.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number &&
+                v.TryGetDouble(out var rate) && rate > 0) return $"{label} · {rate:0} kb/s";
+        return label;
+    }
+
     public async Task<StreamInfo> Resolve(Song song, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (song.FilePath.Length > 0) return File.Exists(song.FilePath)
             ? new(song.FilePath, song.Image, "", "") : throw new FileNotFoundException("Plik został przeniesiony lub usunięty.");
         if (!Regex.IsMatch(song.Id, @"^\d{1,16}$")) throw new InvalidDataException("Błędny identyfikator nagrania.");
+        bool saver = DataSaver;
+        string key = saver ? song.Id + ":save" : song.Id;
         Lookup lookup;
         lock (lookups)
         {
-            if (addresses.TryGetValue(song.Id, out var hit) && hit.Until > Environment.TickCount64) return hit.Stream;
-            if (!lookups.TryGetValue(song.Id, out lookup!))
+            if (addresses.TryGetValue(key, out var hit) && hit.Until > Environment.TickCount64) return hit.Stream;
+            if (!lookups.TryGetValue(key, out lookup!))
             {
                 lookup = new Lookup();
-                lookups[song.Id] = lookup;
-                lookup.Task = Task.Run(() => FindStream(song.Id, lookup));
+                lookups[key] = lookup;
+                lookup.Task = Task.Run(() => FindStream(song.Id, key, saver, lookup));
             }
             lookup.Listeners++;
         }
@@ -128,35 +145,35 @@ public sealed class Catalog
         {
             lock (lookups)
             {
-                if (--lookup.Listeners == 0 && !lookup.Task.IsCompleted && lookups.GetValueOrDefault(song.Id) == lookup)
+                if (--lookup.Listeners == 0 && !lookup.Task.IsCompleted && lookups.GetValueOrDefault(key) == lookup)
                 {
-                    lookups.Remove(song.Id);
+                    lookups.Remove(key);
                     lookup.Stop.Cancel();
                 }
             }
         }
     }
 
-    private async Task<StreamInfo> FindStream(string id, Lookup lookup)
+    private async Task<StreamInfo> FindStream(string id, string key, bool saver, Lookup lookup)
     {
         try
         {
             const string audio = "bestaudio[format_id!=download][ext~='^(m4a|aac|mp3|opus|ogg|webm|mp4)$']";
             const string full = audio + "[format_id!*=preview]";
             using var doc = await Extract(["--no-playlist", "-f", full + "/" + audio,
-                "--format-sort-force", "-S", "abr:96,tbr:96,+size,proto", "--", "https://api.soundcloud.com/tracks/" + id],
+                "--format-sort-force", "-S", SortOrder(saver), "--", "https://api.soundcloud.com/tracks/" + id],
                 lookup.Stop.Token).ConfigureAwait(false);
             var root = doc.RootElement;
             string url = Text(root, "url");
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https") throw new IOException("Brak strumienia audio.");
             bool headers = root.TryGetProperty("http_headers", out var h) && h.ValueKind == JsonValueKind.Object;
-            var info = new StreamInfo(url, Image(root), headers ? Text(h,"User-Agent") : "", headers ? Text(h,"Referer") : "");
+            var info = new StreamInfo(url, Image(root), headers ? Text(h,"User-Agent") : "", headers ? Text(h,"Referer") : "", FormatLabel(root));
             lock (lookups)
             {
-                if (lookups.GetValueOrDefault(id) == lookup)
+                if (lookups.GetValueOrDefault(key) == lookup)
                 {
                     if (addresses.Count >= 12) addresses.Remove(addresses.MinBy(x => x.Value.Until).Key);
-                    addresses[id] = (info, Environment.TickCount64 + 240_000);
+                    addresses[key] = (info, Environment.TickCount64 + 240_000);
                 }
             }
             return info;
@@ -165,7 +182,7 @@ public sealed class Catalog
         {
             lock (lookups)
             {
-                if (lookups.GetValueOrDefault(id) == lookup) lookups.Remove(id);
+                if (lookups.GetValueOrDefault(key) == lookup) lookups.Remove(key);
                 lookup.Stop.Dispose();
             }
         }
@@ -174,7 +191,8 @@ public sealed class Catalog
     {
         lock (lookups)
         {
-            if (addresses.TryGetValue(song.Id, out var entry) && entry.Stream.Url == stream.Url) addresses.Remove(song.Id);
+            foreach (string key in new[] { song.Id, song.Id + ":save" })
+                if (addresses.TryGetValue(key, out var entry) && entry.Stream.Url == stream.Url) addresses.Remove(key);
         }
     }
     public static string? PlaylistId(string text)

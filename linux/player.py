@@ -67,6 +67,7 @@ class Player:
         self.active = self.ready = self.buffering = False
         self.position = self.duration = 0
         self.cache, self.waiting = {}, {}
+        self.format = ""
         self.headers = {}
         self.pipe = Gst.ElementFactory.make("playbin3")
         # AUDIO | SOFT_VOLUME | BUFFERING. No video, visualizer or download cache.
@@ -74,10 +75,10 @@ class Player:
         self.pipe.set_property("buffer-duration", 5 * Gst.SECOND)
         self.pipe.set_property("buffer-size", 256 * 1024)
         self.volume(library.state["volume"])
-        # Keep the EQ in floating point. A fixed rate keeps the 15 kHz band below
+        # Keep the EQ in floating point. A minimum rate keeps the 15 kHz band below
         # Nyquist even for low-rate sources. Headroom is independent of the UI volume.
         self.filters = Gst.parse_bin_from_description(
-            "audioconvert ! audioresample ! audio/x-raw,format=F32LE,rate=48000 ! "
+            "audioconvert ! audioresample quality=8 ! audio/x-raw,format=F32LE,rate=(int)[44100,2147483647] ! "
             "volume name=headroom ! equalizer-nbands name=eq ! audioconvert", True)
         self.headroom = self.filters.get_by_name("headroom")
         self.eq = self.filters.get_by_name("eq")
@@ -147,8 +148,9 @@ class Player:
     def lookup(self, key, callback=None):
         if key.startswith("file:"):
             if callback:
-                callback((key, {}))
+                callback((key, {}, "Plik lokalny"))
             return
+        key = (key, self.lib.state["saver"])
         if key in self.cache and self.cache[key][0] > time.monotonic():
             if callback:
                 callback(self.cache[key][1])
@@ -166,13 +168,14 @@ class Player:
                 self.cache[key] = time.monotonic()+240, result
             for cb in self.waiting.pop(key):
                 cb(result)
-        background(lambda: catalog.resolve(key), done, done)
+        background(lambda: catalog.resolve(*key), done, done)
 
     def stop(self):
         self.tick(warm=False)
         self.generation += 1
         self.active = self.ready = self.buffering = False
         self.position = 0
+        self.format = ""
         if self.ramp is not None:
             GLib.source_remove(self.ramp)
             self.ramp = None
@@ -203,7 +206,7 @@ class Player:
             if isinstance(result, Exception):
                 self.failed()
                 return
-            uri, self.headers = result
+            uri, self.headers, self.format = result
             self.bus.set_flushing(False)
             self.equalize()
             self.volume(self.lib.state["volume"])
@@ -220,7 +223,7 @@ class Player:
 
     def failed(self):
         if self.active and self.song["id"].isdigit() and not self.retry and self.ready:
-            self.cache.pop(self.song["id"], None)
+            self.cache.pop((self.song["id"], self.lib.state["saver"]), None)
             self.start(self.queue, self.index, retry=True)
             return
         self.stop()

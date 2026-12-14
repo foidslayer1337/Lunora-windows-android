@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private readonly Catalog catalog=new();
     private readonly Discovery discovery;
     private readonly Playback audio;
+    private readonly DiscordPresence discord = new();
     private readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(450)};
     private readonly CancellationTokenSource life=new();
     private CancellationTokenSource? search,import,cover;
@@ -43,7 +44,7 @@ public partial class MainWindow : Window
     private static readonly Brush EqAccent = new SolidColorBrush(Color.FromRgb(117,244,186));
     private int lastAudibleVolume=75;
     private Point miniStart;
-    private readonly Dictionary<string,double[]> defaults=new(){["Płasko"]=[0,0,0,0,0,0],["Bas"]=[6,4,1,0,-1,0],["Wokal"]=[-3,-2,2,4,3,0],["Hip-hop"]=[5,3,-2,1,-1,4]};
+    private readonly Dictionary<string,double[]> defaults=new(){["Płasko"]=[0,0,0,0,0,0],["Bas"]=[6,4,1,0,-1,0],["Wokal"]=[-3,-2,2,4,3,0],["Hip-hop"]=[5,3,-2,1,-1,4],["Pełnia"]=[3,2,0,-1,0,1]};
     public MainWindow(string[] args)
     {
         InitializeComponent(); Icon=(DrawingImage)FindResource("Mark");
@@ -51,6 +52,11 @@ public partial class MainWindow : Window
         discovery = new Discovery(catalog);
         audio=new(catalog,library,Dispatcher);audio.Changed+=Refresh;audio.Message+=s=>Status.Text=s;
         if (library.Gains.Length != 6) library.Gains = new double[6];
+        DataSaver.IsChecked = library.DataSaver;
+        DiscordId.Text = library.DiscordId;
+        ShareDiscord.IsChecked = library.DiscordEnabled;
+        DiscordStatus.Text = "Udostępnianie wyłączone";
+        ShowQuality();
         Volume.Value=library.Volume;EqOn.IsChecked=library.Eq;RefreshPresets();
         foreach(string hz in BandNames)Bands.Children.Add(new TextBlock{Text=hz,HorizontalAlignment=HorizontalAlignment.Center,FontSize=12});
         AttachMenu(Results); AttachMenu(Tracks); ready=true;UpdateVolumeButton();
@@ -64,7 +70,7 @@ public partial class MainWindow : Window
         Seek.AddHandler(Mouse.LostMouseCaptureEvent, new MouseEventHandler((_,_)=>CommitSeek()), true);
         timer.Tick+=(_,_)=>Tick();Loaded+=(_,_)=>{SetupSystem();Refresh();if(args.Length>0)LoadFiles(args);if(showHome)Go(SearchPage);};
         StateChanged+=(_,_)=>{UpdateTimer();if(StatsPage.IsVisible)ShowStats();};
-        Closing+=(_,_)=>{life.Cancel();durationTimer.Stop();timer.Stop();if(system!=null)system.IsEnabled=false;ready=false;audio.Dispose();library.Save();};
+        Closing+=(_,_)=>{life.Cancel();durationTimer.Stop();timer.Stop();if(system!=null)system.IsEnabled=false;ready=false;discord.Dispose();audio.Dispose();library.Save();};
     }
     private void Go(FrameworkElement page)
     {
@@ -427,6 +433,7 @@ public partial class MainWindow : Window
     private void Refresh()
     {
         if(!ready)return;
+        ShowQuality();
         var song=audio.Current;
         MiniTitle.Text=TrackTitle.Text=song?.Name??"Wybierz utwór";MiniArtist.Text=TrackArtist.Text=song?.Artist??"";
         TransportIcon.Data=(Geometry)FindResource(audio.Wanted?"PauseIcon":"PlayIcon");
@@ -449,7 +456,7 @@ public partial class MainWindow : Window
         if(artKey!=image){artKey=image;LoadArt(image);}
         Tick();UpdateTimer();
     }
-    private void UpdateTimer(){if(ready && audio.Playing && WindowState!=WindowState.Minimized)timer.Start();else timer.Stop();}
+    private void UpdateTimer(){if(ready && audio.Playing && (WindowState!=WindowState.Minimized || library.DiscordEnabled))timer.Start();else timer.Stop();}
     private void ShowStats()
     {
         var stats = audio.Stats;
@@ -516,8 +523,50 @@ public partial class MainWindow : Window
             or System.Net.Http.HttpRequestException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException){}
         finally{if(cover==run)cover=null;}
     }
+    private void QualityChanged(object sender, RoutedEventArgs args)
+    {
+        if (!ready) return;
+        audio.SetDataSaver(DataSaver.IsChecked == true);
+        library.Save();
+        ShowQuality();
+    }
+    private void ShowQuality()
+    {
+        QualityLabel.Text = library.DataSaver ? "Oszczędna · cel 96 kb/s" : "Najwyższa dostępna jakość";
+        StreamLabel.Text = (audio.Format.Length > 0 ? audio.Format + "   ·   " : "") + "Zmiana od następnego uruchomienia utworu";
+    }
+    private void OpenDiscord(object sender, RoutedEventArgs args)
+    {
+        try { Process.Start(new ProcessStartInfo("https://discord.com/developers/applications"){UseShellExecute=true}); }
+        catch (System.ComponentModel.Win32Exception) { DiscordStatus.Text = "discord.com/developers/applications"; }
+    }
+    private void DiscordChanged(object sender, RoutedEventArgs args)
+    {
+        if (!ready) return;
+        string id = DiscordId.Text.Trim();
+        if (sender==ShareDiscord && ShareDiscord.IsChecked!=true) library.DiscordEnabled=false;
+        else
+        {
+            if (!DiscordPresence.ValidId(id) && (id.Length>0 || sender==ShareDiscord))
+            {
+                ShareDiscord.IsChecked=library.DiscordEnabled;
+                DiscordStatus.Text="Wklej numeryczne Application ID (17–20 cyfr).";
+                return;
+            }
+            library.DiscordId=id;
+            library.DiscordEnabled=id.Length>0 && ShareDiscord.IsChecked==true;
+            ShareDiscord.IsChecked=library.DiscordEnabled;
+        }
+        library.Save();
+        DiscordStatus.Text = id.Length>0 ? "ID zapisane · udostępnianie wyłączone" : "Udostępnianie wyłączone";
+        Tick();
+        UpdateTimer();
+    }
     private void Tick()
     {
+        var track = library.DiscordEnabled && audio.Wanted && audio.Playing ? audio.Current : null;
+        discord.Update(track==null ? "" : library.DiscordId, track?.Name??"", track?.Artist??"", audio.Position, audio.Duration);
+        if (library.DiscordEnabled) DiscordStatus.Text = track==null ? "Włącz odtwarzanie" : discord.Status;
         if (StatsPage.IsVisible && lastStatSecond != audio.Stats.TotalMs/1000) ShowStats();
         long duration=audio.Duration,pos=audio.Position;Seek.IsEnabled=audio.Seekable;
         if(!seeking){updatingSeek=true;try{Seek.Value=duration>0?1000d*pos/duration:0;}finally{updatingSeek=false;}}

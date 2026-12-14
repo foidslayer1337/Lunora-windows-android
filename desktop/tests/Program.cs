@@ -2,6 +2,10 @@ using LibVLCSharp.Shared;
 using Lunora;
 using System.Runtime.InteropServices;
 
+using System.IO.Pipes;
+using System.Text.Json;
+
+DiscordCheck();
 Core.Initialize();
 using var engine = new LibVLC(AudioProfile.IsoBands, "--no-video");
 var path = Path.GetTempFileName();
@@ -58,3 +62,47 @@ try
         boost/off < .97 || boost/off > 1.05) throw new Exception("EQ response outside tolerance");
 }
 finally { File.Delete(path); }
+
+static void DiscordCheck()
+{
+    const string id = "123456789012345678";
+    if (DiscordPresence.ValidId("not-an-id") || !DiscordPresence.ValidId(id)) throw new Exception("Invalid Discord ID check");
+    var name = "lunora-test-"+Guid.NewGuid().ToString("N");
+    using var server = new NamedPipeServerStream(name+"0", PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+    using var presence = new DiscordPresence(name);
+    using var timeout = new CancellationTokenSource(15000);
+    using var reader = new BinaryReader(server);
+    using var writer = new BinaryWriter(server);
+    JsonElement Receive(int op)
+    {
+        byte[] header = new byte[8];
+        server.ReadExactlyAsync(header,timeout.Token).AsTask().GetAwaiter().GetResult();
+        if (BitConverter.ToInt32(header)!=op) throw new Exception("Unexpected opcode");
+        return JsonSerializer.Deserialize<JsonElement>(reader.ReadBytes(BitConverter.ToInt32(header,4)));
+    }
+    void Send(int op, object value)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(value);
+        writer.Write(op); writer.Write(bytes.Length); writer.Write(bytes); writer.Flush();
+    }
+    presence.Update(id,"Pełnia","Artist",5000,180000);
+    server.WaitForConnectionAsync(timeout.Token).GetAwaiter().GetResult();
+    if (Receive(0).GetProperty("client_id").GetString()!=id) throw new Exception("Discord handshake");
+    Send(1,new {evt="READY"});
+    var first = Receive(1);
+    var song = first.GetProperty("args").GetProperty("activity");
+    var times = song.GetProperty("timestamps");
+    if (song.GetProperty("details").GetString()!="Pełnia" || song.GetProperty("type").GetInt32()!=2 ||
+        times.GetProperty("end").GetInt64()-times.GetProperty("start").GetInt64()!=180) throw new Exception("Activity");
+    Send(1,new {nonce=first.GetProperty("nonce").GetString()});
+    Send(3,new {ping=1});
+    Receive(4);
+    presence.Update(id,"Pełnia","Artist",84000,180000);
+    var seek = Receive(1);
+    if (seek.GetProperty("args").GetProperty("activity").GetProperty("timestamps").GetProperty("start").GetInt64()
+        > times.GetProperty("start").GetInt64()-70) throw new Exception("Stale timestamp");
+    Send(1,new {nonce=seek.GetProperty("nonce").GetString()});
+    presence.Update("","","",0,0);
+    if (Receive(1).GetProperty("args").GetProperty("activity").ValueKind!=JsonValueKind.Null) throw new Exception("Presence still active");
+    Console.WriteLine("PASS Discord IPC handshake, listening activity, ping, seek and clear");
+}

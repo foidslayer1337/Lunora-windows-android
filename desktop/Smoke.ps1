@@ -130,6 +130,22 @@ try {
     }
     Click-Id 'ResetEqButton'
     Wait-Until { (Find-Control $root 'EqValue').Current.Name -eq '0 dB' } 'EQ reset failed'
+    Click-Id 'EqPreset4'
+    Wait-Until { (Find-Control $root 'EqValue').Current.Name -eq 'Pełnia' } 'Missing full sound preset'
+    Click-Id 'ResetEqButton'
+    if ($fixture) {
+        ((Find-Control $root 'DataSaver').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)).Toggle()
+        Wait-Until { (Find-Control $root 'QualityLabel').Current.Name -match '96' } 'Data saver missing'
+        ((Find-Control $root 'DataSaver').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)).Toggle()
+        Wait-Until { (Find-Control $root 'QualityLabel').Current.Name -match 'Najwyższa' } 'High quality missing'
+        ((Find-Control $root 'ShareDiscord').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)).Toggle()
+        Wait-Until { (Find-Control $root 'DiscordStatus').Current.Name -match 'Application ID' } 'Invalid ID not rejected'
+        $idBox=(Find-Control $root 'DiscordId').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        $idBox.SetValue('123456789012345678')
+        Click-Id 'SaveDiscord'
+        Wait-Until { (Get-Content -Raw $library | ConvertFrom-Json).DiscordId -eq '123456789012345678' } 'Discord ID was not stored'
+        Write-Output 'PASS quality selection, invalid ID rejection and local Discord configuration.'
+    }
     Write-Output 'PASS phone preset, re-enable and reset during playback.'
     Click-Id 'LibraryTab'
     if ($fixture) {
@@ -197,6 +213,9 @@ try {
                 if (!$feed.Songs.Count -or $feed.Songs.Id -contains '343609555' -or $feed.Songs[0].DurationMs -le 0) {throw 'Invalid recommendations'}
                 Write-Output "PASS $($feed.Songs.Count) personalized recommendations, saved-track exclusion and durations."
             }
+            Click-Id 'PlayerTab'
+            Wait-Until { (Find-Control $root 'StreamLabel').Current.Name -like 'SoundCloud*' } 'Missing live stream label'
+            Write-Output "Selected stream $((Find-Control $root 'StreamLabel').Current.Name)"
             return
         }
     } while ((Get-Date) -lt $deadline)
