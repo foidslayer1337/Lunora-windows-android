@@ -12,6 +12,7 @@ public sealed class Song : INotifyPropertyChanged
     public string FilePath { get; set; } = "";
     public string Image { get; set; } = "";
     public string ImportKey { get; set; } = "";
+    public int? ImportPosition { get; set; }
     public string Genre { get; set; } = "";
     public string[] Tags { get; set; } = [];
     public double Bpm { get; set; }
@@ -53,11 +54,16 @@ public sealed class Song : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 public sealed record Missing(string Key,string Name,string Artist,string Id)
-{ public override string ToString() => Artist+" — "+Name; }
+{
+    public int? Position { get; init; }
+    public override string ToString() => Artist+" — "+Name;
+}
 public sealed class Playlist
 {
     public string Name { get; set; } = "";
     public string Spotify { get; set; } = "";
+    public string Source { get; set; } = "";
+    [JsonIgnore] public string SourceLabel => Catalog.Provider(Source.Length>0?Source:Spotify);
     public bool Shuffle { get; set; }
     public List<Song> Songs { get; set; } = [];
     public List<Missing> Missing { get; set; } = [];

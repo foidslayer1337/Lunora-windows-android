@@ -391,6 +391,76 @@ assert len(imported["songs"])==2 and not imported["missing"]
 assert not catalog.match(row,[dict(songs[0],artist="Test",title="Alpha (cover)")])
 catalog.playlist, catalog.search = old_playlist, old_search
 print("PASS match filtering, partial import, cancellation and retry")
+youtube = "https://music.youtube.com/playlist?list=PLMC9KNkIncKtPzgY-5rmhvj7fax8fdxoj"
+apple = "https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb"
+soundcloud = "https://soundcloud.com/the-concept-band/sets/the-royal-concept-ep"
+link, confirm, detected = w.import_dialog()
+for bad in ("", "https://soundcloud.com/artist/track", "https://music.apple.com.fake.net/us/playlist/a/pl.123456",
+            "https://music.youtube.com@bad.invalid/playlist?list=PL123456789"):
+    link.set_text(bad)
+    assert not confirm.get_sensitive()
+for url, provider in [(apple,"Apple Music"),(youtube,"YouTube Music"),(soundcloud,"SoundCloud"),
+                      ("https://open.spotify.com/playlist/"+"0"*22,"Spotify")]:
+    link.set_text(url)
+    assert confirm.get_sensitive() and detected.get_text()==provider
+assert catalog.playlist_id("https://on.soundcloud.com/123ABC?x=3")=="short:/123ABC"
+assert catalog.playlist_id(youtube.replace("/playlist?", "/watch?v=123&"))==catalog.playlist_id(youtube)
+assert catalog.playlist_id(soundcloud+"/?si=x")==catalog.playlist_id(soundcloud)
+assert catalog.identity(catalog.playlist_id(apple.replace("todays-hits","top")))==catalog.identity(catalog.playlist_id(apple))
+print("PASS import dialog and provider recognition")
+link.set_text(soundcloud)
+confirm.emit("clicked")
+wait(lambda:not w.importing,90)
+direct=w.selected
+assert direct and direct["source"]==catalog.playlist_id(soundcloud), w.status.get_text()
+assert len(direct["songs"])>1 and direct["songs"][0]["id"]=="75206121",direct["missing"]
+saved=Library().lists[-1]
+assert [s["id"] for s in saved["songs"]]==[s["id"] for s in direct["songs"]]
+count=len(lib.lists)
+w.import_link(soundcloud+"?si=tag")
+wait(lambda:not w.importing,60)
+assert len(lib.lists)==count and w.selected is direct
+print("PASS live SoundCloud set, original IDs, saved order and repeat import", len(direct["songs"]))
+for url in (apple,youtube):
+    key=catalog.playlist_id(url)
+    name, rows=catalog.playlist(key)
+    assert name and rows and rows[0]["artist"] and all(catalog.original(r["key"]) for r in rows)
+    print("PASS live playlist",catalog.provider(key),len(rows))
+    # Keep the real header and credits, but use a fixed catalogue for repeatable UI assertions.
+    catalog.playlist=lambda _: (name,rows[:2])
+    sample=rows[0]
+    catalog.search=lambda _: [dict(songs[0],artist=sample["artist"],title=sample["title"])]
+    w.import_link(url)
+    wait(lambda:not w.importing)
+    assert w.selected["source"]==key and w.selected["songs"]
+    assert Library().lists[-1]["songs"][0]["id"]==songs[0]["id"]
+    catalog.playlist, catalog.search = old_playlist, old_search
+print("PASS Apple and YouTube Music import to library")
+def slow_read(_):
+    time.sleep(.2)
+    return "Cancelled",[row]
+catalog.playlist=slow_read
+count=len(lib.lists)
+w.import_link(youtube+"AA")
+w.cancel_import()
+sleep(.4)
+assert len(lib.lists)==count
+catalog.playlist=old_playlist
+print("PASS late playlist metadata discarded after cancellation")
+# The first track might become available after the second one was added.
+catalog.playlist=lambda _: ("Retry order",[dict(artist="Test",title="Alpha",key="x"*22),
+                                           dict(artist="Test",title="Beta",key="y"*22)])
+catalog.search=lambda _: [dict(songs[1],artist="Test",title="Beta")]
+retry_url="https://open.spotify.com/playlist/"+"9"*22
+w.import_link(retry_url)
+wait(lambda:not w.importing)
+assert w.selected["songs"][0]["title"]=="Beta"
+catalog.search=lambda _: [dict(songs[0],artist="Test",title="Alpha")]
+w.import_link(retry_url)
+wait(lambda:not w.importing)
+assert [s["title"] for s in Library().lists[-1]["songs"]]==["Alpha","Beta"]
+catalog.playlist, catalog.search = old_playlist, old_search
+print("PASS restored missing song at its original position")
 w.close()
 assert not errors
 print("PASS complete")

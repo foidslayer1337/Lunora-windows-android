@@ -99,5 +99,5 @@ static gboolean register_filter(GstPlugin *plugin) {
 
 #define PACKAGE "lunora"
 GST_PLUGIN_DEFINE(GST_VERSION_MAJOR,GST_VERSION_MINOR,lunorastudio,"Studio C",
-                  register_filter,"2.4.1","Proprietary","Lunora",
+                  register_filter,"2.4.2","Proprietary","Lunora",
                   "https://github.com/foidslayer1337/Lunora-windows-android")

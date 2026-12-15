@@ -34,3 +34,21 @@ scale slider { background:#effffb; box-shadow:0 1px 5px alpha(black,.3); border:
 .graph button.selected { background:#75f4ba; border-color:#a2ffda; color:#103127; }
 .graph .accent { color:#75f4ba; font-weight:700; font-feature-settings:"tnum"; }
 .graph flowboxchild { padding:0; }
+scrollbar.vertical, scrollbar.vertical trough {
+  background:transparent;
+  border:0;
+  box-shadow:none;
+}
+scrollbar.vertical slider {
+  min-width:5px;
+  min-height:28px;
+  margin:3px 4px;
+  border:0;
+  border-radius:8px;
+  background:#648775;
+  box-shadow:none;
+  transition:background 120ms ease;
+}
+scrollbar.vertical:hover slider { background:#88d9af; }
+scrollbar.vertical slider:active { background:#75f4ba; }
+.provider { background:alpha(#8dffe1,.075); padding:6px 9px; border-radius:14px; font-size:12px; font-weight:600; }

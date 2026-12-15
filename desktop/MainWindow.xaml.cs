@@ -212,7 +212,7 @@ public partial class MainWindow : Window
         if(list==Results)audio.Start(results,list.SelectedIndex,null);
         else if(detail!=null)audio.Start(detail.Songs,list.SelectedIndex,detail);
     }
-    private static T? Parent<T>(DependencyObject? item) where T:DependencyObject
+    private static T? FindParent<T>(DependencyObject? item) where T:DependencyObject
     {
         while(item!=null){
             if(item is T result)return result;
@@ -226,28 +226,28 @@ public partial class MainWindow : Window
     }
     private void PlayRow(object s,MouseButtonEventArgs e)
     {
-        if(e.OriginalSource is DependencyObject from && Parent<ButtonBase>(from)==null && Parent<ListBoxItem>(from)!=null)
+        if(e.OriginalSource is DependencyObject from && FindParent<ButtonBase>(from)==null && FindParent<ListBoxItem>(from)!=null)
             PlaySelected((ListBox)s);
     }
     private void RowKey(object s,KeyEventArgs e)
     {
-        if(e.Key==Key.Enter && Parent<ButtonBase>(e.OriginalSource as DependencyObject)==null){PlaySelected((ListBox)s);e.Handled=true;}
+        if(e.Key==Key.Enter && FindParent<ButtonBase>(e.OriginalSource as DependencyObject)==null){PlaySelected((ListBox)s);e.Handled=true;}
     }
     private void RowPlayClick(object sender,RoutedEventArgs e)
     {
-        if(sender is Button { DataContext:Song song } button && Parent<ListBox>(button) is {} list)
+        if(sender is Button { DataContext:Song song } button && FindParent<ListBox>(button) is {} list)
         { list.SelectedItem=song; PlaySelected(list); e.Handled=true; }
     }
     private void RowMenuClick(object sender,RoutedEventArgs e)
     {
-        if(sender is not Button {DataContext:Song song} button || Parent<ListBox>(button) is not {} list)return;
+        if(sender is not Button {DataContext:Song song} button || FindParent<ListBox>(button) is not {} list)return;
         list.SelectedItem=song;
         var menu=new ContextMenu{PlacementTarget=button,Placement=PlacementMode.Bottom};
         FillMenu(menu,list,song);menu.IsOpen=true;e.Handled=true;
     }
     private void AttachMenu(ListBox list)
     {
-        list.PreviewMouseRightButtonDown+=(_,e)=>{if(Parent<ListBoxItem>(e.OriginalSource as DependencyObject) is {} row)row.IsSelected=true;};
+        list.PreviewMouseRightButtonDown+=(_,e)=>{if(FindParent<ListBoxItem>(e.OriginalSource as DependencyObject) is {} row)row.IsSelected=true;};
         list.ContextMenu=new ContextMenu();
         list.ContextMenu.Items.Add(new MenuItem{Header="Odtwórz"});
         list.ContextMenuOpening+=(_,e)=>{
@@ -274,7 +274,7 @@ public partial class MainWindow : Window
         if(e.Key==Key.F && Keyboard.Modifiers==ModifierKeys.Control){Go(SearchPage);Query.Focus();Query.SelectAll();e.Handled=true;return;}
         if(e.Key!=Key.Space || Keyboard.Modifiers!=ModifierKeys.None)return;
         var target=e.OriginalSource as DependencyObject;
-        if(Parent<TextBox>(target)!=null||Parent<ButtonBase>(target)!=null||Parent<ComboBox>(target)!=null||Parent<Slider>(target)!=null)return;
+        if(FindParent<TextBox>(target)!=null||FindParent<ButtonBase>(target)!=null||FindParent<ComboBox>(target)!=null||FindParent<Slider>(target)!=null)return;
         if(audio.Current!=null){audio.Toggle();e.Handled=true;}
     }
     private void MoveSong(Song song,int step){if(detail==null)return;int n=detail.Songs.IndexOf(song),to=n+step;if(n<0||to<0||to>=detail.Songs.Count)return;detail.Songs.RemoveAt(n);detail.Songs.Insert(to,song);audio.Sync(detail);SaveDetail();Tracks.SelectedIndex=to;}
@@ -294,7 +294,8 @@ public partial class MainWindow : Window
         Detail.Visibility=DetailTools.Visibility=Visibility.Visible;Tracks.ItemsSource=p.Songs;Tracks.Items.Refresh();
         Shuffle.IsChecked=p.Shuffle;Misses.ItemsSource=p.Missing;Misses.Items.Refresh();
         ScheduleDurations();
-        MissPanel.Visibility=p.Missing.Count>0?Visibility.Visible:Visibility.Collapsed;MissPanel.Header="Bez dopasowania ("+p.Missing.Count+")";
+        RetryMissing.Visibility=MissPanel.Visibility=p.Missing.Count>0 && import==null?Visibility.Visible:Visibility.Collapsed;
+        MissPanel.Header="Bez dopasowania ("+p.Missing.Count+")";
     }
     private void SaveDetail()
     {
@@ -400,35 +401,104 @@ public partial class MainWindow : Window
     }
     private async void ImportClick(object s,RoutedEventArgs e)
     {
-        if(Prompt("Import ze Spotify","Link do publicznej playlisty") is not {} link)return;
-        if(Catalog.PlaylistId(link) is {} id)await Import(id);else Status.Text="Wklej link do publicznej playlisty Spotify.";
+        if (import!=null) { Status.Text="Import już trwa."; return; }
+        var dialog=new ImportWindow { Owner=this };
+        if (dialog.ShowDialog()==true && dialog.Key is {} key) await Import(key);
     }
-    private async Task Import(string id)
+    private async void RetryImport(object s,RoutedEventArgs e)
     {
-        if(import!=null){Status.Text="Import już trwa.";return;}
-        var run=CancellationTokenSource.CreateLinkedTokenSource(life.Token);import=run;
+        if (detail is {} p) await Import(p.Source.Length>0?p.Source:p.Spotify,true);
+    }
+    private async Task Import(string id,bool retry=false)
+    {
+        if(import!=null || id.Length==0){Status.Text="Sprawdź playlistę i zakończ poprzedni import.";return;}
+        var run=CancellationTokenSource.CreateLinkedTokenSource(life.Token);
+        import=run;
         CancelImport.Visibility=Visibility.Visible;
-        try{
-            Status.Text="Odczytuję publiczną playlistę…";var (name,rows)=await catalog.ReadPlaylist(id,run.Token);
-            var p=library.Playlists.FirstOrDefault(x=>x.Spotify==id);
-            if(p==null){p=new Playlist{Name=name,Spotify=id};library.Playlists.Add(p);library.Save();}
-            ShowList(p);int n=0;
-            foreach(var t in rows){
-                run.Token.ThrowIfCancellationRequested();n++;
-                if(p.Songs.Any(s=>s.ImportKey==t.Key))continue;
-                Status.Text=$"Import {n}/{rows.Count} · {t.Artist} — {t.Name}";
-                var match=Catalog.Match(t,await catalog.Search(t.Artist+" "+t.Name,run.Token));run.Token.ThrowIfCancellationRequested();
-                p.Missing.RemoveAll(x=>x.Key==t.Key);
-                if(match!=null){match.ImportKey=t.Key;p.Songs.Add(match);}else p.Missing.Add(t);
-                library.Save();if(detail==p){Tracks.Items.Refresh();Misses.Items.Refresh();}
+        var provider=Catalog.Provider(id);
+        try
+        {
+            Status.Text=$"{provider}  ·  Odczytuję publiczną playlistę…";
+            var p=library.Playlists.FirstOrDefault(x=>Catalog.Identity(x.Source.Length>0?x.Source:x.Spotify)==Catalog.Identity(id));
+            List<Missing> rows;
+            if (retry && p!=null) rows=p.Missing.ToList();
+            else
+            {
+                var result=await catalog.ReadPlaylist(id,run.Token);
+                run.Token.ThrowIfCancellationRequested();
+                rows=result.Rows.Select((row,i)=>row with {Position=i}).ToList();
+                if(p==null)
+                {
+                    p=new Playlist {Name=result.Name};
+                    if (provider=="Spotify") p.Spotify=id;
+                    else p.Source=id;
+                    library.Playlists.Add(p);
+                }
             }
-            if(detail==p)ShowList(p);Status.Text=$"Import zakończony. Utwory: {p.Songs.Count}. Bez dopasowania: {p.Missing.Count}.";
-        }catch(OperationCanceledException) when(run.IsCancellationRequested){Status.Text="Import zatrzymany. Ponowne wklejenie linku wznowi import.";}
-        catch(Exception ex){Status.Text=ex.Message;}
-        finally{import=null;run.Dispose();CancelImport.Visibility=Visibility.Collapsed;if(detail!=null && LibraryPage.IsVisible)ShowList(detail);else if(SearchPage.IsVisible && showHome) Home();}
+            var completed=p.Songs.Select(t=>t.ImportKey).ToHashSet();
+            rows.RemoveAll(t=>completed.Contains(t.Key));
+            var known=p.Missing.Select(t=>t.Key).ToHashSet();
+            p.Missing.AddRange(rows.Where(t=>known.Add(t.Key)));
+            library.Save();
+            ShowList(p);
+            int added=0;
+            var direct=new Dictionary<string,Song>();
+            for(int i=0;i<rows.Count;++i)
+            {
+                run.Token.ThrowIfCancellationRequested();
+                var t=rows[i];
+                Status.Text=$"{provider}   ·   {i+1} / {rows.Count}   ·   {t.Name}";
+                Song? match=null;
+                try
+                {
+                    if (provider=="SoundCloud")
+                    {
+                        if (i%16==0)
+                        {
+                            direct.Clear();
+                            var ids=rows.Skip(i).Take(16).Select(r=>r.Id[3..]);
+                            foreach(var song in await catalog.Batch(ids,false,run.Token)) direct[song.Id]=song;
+                        }
+                        if (direct.TryGetValue(t.Id[3..],out var exact)) match=exact.Copy();
+                    }
+                    else match=Catalog.Match(t,await catalog.Search(t.Artist+" "+t.Name,run.Token));
+                }
+                catch(Exception ex) when (ex is IOException or TimeoutException or System.Net.Http.HttpRequestException)
+                {
+                    // The row is already on disk and can be retried later.
+                }
+                run.Token.ThrowIfCancellationRequested();
+                if (match==null) continue;
+                p.Missing.RemoveAll(x=>x.Key==t.Key);
+                match.ImportKey=t.Key;
+                match.ImportPosition=t.Position;
+                int next=p.Songs.FindIndex(x=>x.ImportPosition>t.Position);
+                if (next<0) p.Songs.Add(match);
+                else p.Songs.Insert(next,match);
+                ++added;
+                if (provider!="SoundCloud" || i%16==15 || i+1==rows.Count)
+                {
+                    library.Save();
+                    if(detail==p) { Tracks.Items.Refresh(); Misses.Items.Refresh(); NoTracks.Visibility=Visibility.Collapsed; }
+                }
+            }
+            library.Save();
+            Status.Text=$"{provider}   ·   Dodano {added}   ·   Na liście {p.Songs.Count}   ·   Do ponowienia {p.Missing.Count}";
+        }
+        catch(OperationCanceledException) when(run.IsCancellationRequested){Status.Text="Import zatrzymany. Wklej link ponownie, żeby wznowić.";}
+        catch(Exception ex){Status.Text=ex is IOException or InvalidDataException ? ex.Message : $"Nie udało się odczytać listy z {provider}. Sprawdź dostęp i link.";}
+        finally
+        {
+            import=null;run.Dispose();CancelImport.Visibility=Visibility.Collapsed;
+            if(detail!=null && LibraryPage.IsVisible)ShowList(detail);else if(SearchPage.IsVisible && showHome) Home();
+        }
     }
     private void StopImport(object s,RoutedEventArgs e)=>import?.Cancel();
-    private void OpenOriginal(object s,MouseButtonEventArgs e){if(Misses.SelectedItem is Missing m && System.Text.RegularExpressions.Regex.IsMatch(m.Id,"^[a-zA-Z0-9]{22}$"))Process.Start(new ProcessStartInfo("https://open.spotify.com/track/"+m.Id){UseShellExecute=true});}
+    private void OpenOriginal(object s,MouseButtonEventArgs e)
+    {
+        if(Misses.SelectedItem is Missing m && Catalog.Original(m.Id) is {} url)
+            Process.Start(new ProcessStartInfo(url){UseShellExecute=true});
+    }
     private string? Prompt(string title,string hint,string value="")
     {
         var win=new Window{Owner=this,Title=title,Width=400,Height=176,WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,Foreground=Foreground,Background=Background};

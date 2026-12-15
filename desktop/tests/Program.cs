@@ -5,6 +5,12 @@ using System.Runtime.InteropServices;
 using System.IO.Pipes;
 using System.Text.Json;
 
+if (args.Contains("--playlists"))
+{
+    await LivePlaylists();
+    return;
+}
+CheckPlaylistLinks();
 DiscordCheck();
 Core.Initialize();
 using var engine = new LibVLC(AudioProfile.IsoBands, TrackLevel.Filter, "--no-video");
@@ -198,4 +204,56 @@ static void DiscordCheck()
     presence.Update("","","",0,0);
     if (Receive(1).GetProperty("args").GetProperty("activity").ValueKind!=JsonValueKind.Null) throw new Exception("Presence still active");
     Console.WriteLine("PASS Discord IPC handshake, listening activity, ping, seek and clear");
+}
+
+static void CheckPlaylistLinks()
+{
+    string yt="PLMC9KNkIncKtPzgY-5rmhvj7fax8fdxoj";
+    string apple="https://music.apple.com/pl/playlist/rap/pl.u-jV899kpuD1234?l=pl";
+    if (Catalog.PlaylistId("https://music.youtube.com/watch?v=abc&list="+yt+"&si=1")!="yt:"+yt ||
+        Catalog.PlaylistId("https://www.youtube.com/playlist?list="+yt)!="yt:"+yt ||
+        Catalog.PlaylistId("https://soundcloud.com/band/sets/first/?si=z")!="sc:/band/sets/first" ||
+        Catalog.PlaylistId("https://on.soundcloud.com/abcDEFG?foo=1")!="short:/abcDEFG" ||
+        Catalog.PlaylistId("https://open.spotify.com/intl-pl/playlist/37i9dQZF1DXcBWIGoYBM5M?si=2")!="37i9dQZF1DXcBWIGoYBM5M" ||
+        Catalog.Identity(Catalog.PlaylistId(apple)!)!="am:pl.u-jV899kpuD1234" ||
+        Catalog.PlaylistId("https://music.apple.com.fake.org/pl/playlist/rap/pl.123456")!=null ||
+        Catalog.PlaylistId("https://soundcloud.com/user/track")!=null ||
+        Catalog.PlaylistId("https://youtube.com@invalid.com/playlist?list="+yt)!=null ||
+        Catalog.Original("yt:javascript:alert")!=null) throw new Exception("URL recognition");
+    using var d=JsonDocument.Parse("""{"title":"Test","entries":[{"id":"abcdefghijk","title":"Singer - Beat (Official Music Video)"},{"id":"abcdefghijk","title":"Beat","uploader":"Singer - Topic"},null,{"id":"zzzzzzzzzzz","title":"[Private video]"}]}""");
+    var (_,rows)=Catalog.ParseFlat(d.RootElement,true);
+    if (rows.Count!=2 || rows[0].Key==rows[1].Key || rows.Any(r=>r.Name!="Beat" || r.Artist!="Singer"))
+        throw new Exception("Playlist credits");
+    Console.WriteLine("PASS four playlist providers, invalid links, repeat IDs and YouTube credits");
+}
+
+static async Task LivePlaylists()
+{
+    var catalog=new Catalog();
+    using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(150));
+    foreach(var url in new[]{
+        "https://soundcloud.com/the-concept-band/sets/the-royal-concept-ep",
+        "https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb",
+        "https://music.youtube.com/playlist?list=PLMC9KNkIncKtPzgY-5rmhvj7fax8fdxoj",
+        "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"})
+    {
+        var key=Catalog.PlaylistId(url)!;
+        var (name,rows)=await catalog.ReadPlaylist(key,timeout.Token);
+        if(string.IsNullOrEmpty(name)||rows.Count==0||rows.Any(r=>Catalog.Original(r.Id)==null))
+            throw new Exception("Invalid playlist metadata");
+        if(key.StartsWith("sc:"))
+        {
+            var batch=await catalog.Batch(rows.Select(r=>r.Id[3..]),false,timeout.Token);
+            if(!batch.Any(s=>"sc:"+s.Id==rows[0].Id)) throw new Exception("Missing original SoundCloud ID");
+        }
+        else if(rows.All(r=>string.IsNullOrEmpty(r.Artist))) throw new Exception("Missing credits");
+        Console.WriteLine($"PASS live playlist {Catalog.Provider(key)} {rows.Count}");
+        if (!key.StartsWith("sc:"))
+        {
+            int matched=0;
+            foreach (var row in rows.Take(3))
+                if (Catalog.Match(row,await catalog.Search(row.Artist+" "+row.Name,timeout.Token))!=null) ++matched;
+            Console.WriteLine($"Live catalogue matches {Catalog.Provider(key)} {matched}/3");
+        }
+    }
 }

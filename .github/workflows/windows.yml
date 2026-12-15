@@ -30,6 +30,11 @@ jobs:
         run: |
           gcc -std=gnu11 -O3 -Wall -shared -static-libgcc -Ivlc-sdk/include desktop/native/level.c -o desktop/native/liblunoralevel_plugin.dll
           if ($LASTEXITCODE -ne 0) { throw 'Audio filter build failed' }
+      - name: Check sudden level changes
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -Werror audio/transitions.c -o transitions.exe -lm
+          if ($LASTEXITCODE -ne 0) { throw 'Level test build failed' }
+          ./transitions.exe
       - name: Measure decoded audio with and without EQ
         run: dotnet run --project desktop/tests/AudioCheck.csproj -c Release
       - name: Publish self-contained x64 player
@@ -50,6 +55,12 @@ jobs:
           $exe = @(Get-ChildItem $unpacked -Recurse -Filter yt-dlp.exe -File)
           if ($exe.Count -ne 1) { throw 'Expected one resolver executable' }
           Copy-Item (Join-Path $exe[0].DirectoryName '*') $dest -Recurse
+      - name: Read public playlists using the packaged resolver
+        shell: pwsh
+        run: |
+          $bin = 'desktop/tests/bin/Release/net8.0-windows10.0.19041.0/win-x64'
+          Copy-Item package/Lunora/tools "$bin/tools" -Recurse
+          dotnet run --project desktop/tests/AudioCheck.csproj -c Release --no-build -- --playlists
       - name: Test playback and sample memory usage
         run: ./desktop/Smoke.ps1 -App (Resolve-Path package/Lunora/Lunora.exe)
       - name: Publish the tested Windows download
@@ -67,7 +78,7 @@ jobs:
           $existing = gh release list --json tagName --limit 100 --jq '.[].tagName'
           if ($LASTEXITCODE -ne 0) { throw 'Unable to list releases' }
           if ($existing -notcontains $tag) {
-            gh release create $tag --target $env:GITHUB_SHA --title "Lunora $version · Windows x64" --draft --notes "Extract the entire ZIP and run Lunora.exe. The app loads your existing Windows library automatically. Automatic volume leveling is on by default for local files and streams. Toggle Wyrównuj głośność in Odtwarzacz to compare. [Audio guide](https://github.com/foidslayer1337/Lunora-windows-android#desktop-audio)."
+            gh release create $tag --target $env:GITHUB_SHA --title "Lunora $version · Windows x64" --draft --notes "Extract the entire ZIP and run Lunora.exe. The app loads your existing Windows library automatically. Revised volume leveling reacts to abrupt changes within a track and limits boost to 6 dB. Vertical scrollbars now match the dark player. Use Importuj playlistę to import public Apple Music, YouTube Music, SoundCloud and Spotify playlists. SoundCloud sets retain original track IDs. Other services are matched against SoundCloud. Toggle Wyrównuj głośność in Odtwarzacz to compare. [Audio guide](https://github.com/foidslayer1337/Lunora-windows-android#desktop-audio)."
             if ($LASTEXITCODE -ne 0) { throw 'Unable to create release' }
           }
           gh release upload $tag $zip --clobber

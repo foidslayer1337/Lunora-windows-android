@@ -263,7 +263,7 @@ class Window(Gtk.ApplicationWindow):
                     self.shelf_row(item)
         elif page == "search":
             self.heading.set_text("Szukaj")
-            self.query = Gtk.Entry(placeholder_text="Tytuł, wykonawca lub link Spotify", hexpand=True)
+            self.query = Gtk.Entry(placeholder_text="Tytuł, wykonawca lub link do playlisty", hexpand=True)
             self.query.connect("activate", lambda _: self.search())
             self.body.append(box(self.query, button("Szukaj", self.search, style="primary")))
             self.result_box = box(vertical=True, gap=5)
@@ -321,7 +321,7 @@ class Window(Gtk.ApplicationWindow):
         text = self.query.get_text().strip()
         if not text:
             return
-        if catalog.spotify(text,"playlist"):
+        if catalog.playlist_id(text):
             self.import_link(text)
             return
 
@@ -410,6 +410,8 @@ class Window(Gtk.ApplicationWindow):
         songs = item["songs"]
         control = button(item["name"], lambda: self.show_page("lists", item), style="shelf")
         desc = str(len(songs))+" utw.   ·   "+clock(sum(s["duration"] for s in songs))
+        if item.get("source"):
+            desc = catalog.provider(item["source"])+"   ·   "+desc
         control.set_child(box(self.picture(songs[0] if songs else None, 50),
                               box(label(item["name"],"bold",True), label(desc,"muted"),vertical=True,gap=4),
                               Gtk.Image.new_from_icon_name("go-next-symbolic")))
@@ -418,13 +420,13 @@ class Window(Gtk.ApplicationWindow):
     def library(self, pl):
         if not pl:
             self.heading.set_text("Playlisty")
-            self.tools.append(button("Import ze Spotify", lambda: self.prompt("Link do playlisty Spotify", self.import_link)))
+            self.tools.append(button("Importuj playlistę", self.import_dialog))
             self.tools.append(button("Nowa playlista", lambda: self.prompt("Nowa playlista",
                                      lambda name: self.show_page("lists",self.lib.create(name))), style="primary"))
             for item in self.lib.lists:
                 self.shelf_row(item)
             if not self.lib.lists:
-                self.body.append(label("Utwórz playlistę albo wklej link do publicznej listy Spotify.", "muted"))
+                self.body.append(label("Utwórz playlistę lub zaimportuj publiczną listę z innego serwisu.", "muted"))
             return
         self.heading.set_text(pl["name"])
 
@@ -465,10 +467,13 @@ class Window(Gtk.ApplicationWindow):
         self.body.append(box(button("Odtwórz", play, style="primary"), label("Losowo"), self.shuffle,
                              button("Dodaj pliki", self.files), button("Dodaj grany utwór", lambda: self.add_now(pl))))
         self.tracks(pl["songs"], pl)
-        if pl["missing"]:
+        if pl["missing"] and self.importing is not pl:
             self.body.append(button(f"Ponów dopasowanie ({len(pl['missing'])})", lambda: self.resume(pl)))
             for row in pl["missing"]:
-                link = Gtk.LinkButton.new_with_label("https://open.spotify.com/track/"+row["key"], "Spotify ↗")
+                url = catalog.original(row["key"])
+                if not url:
+                    continue
+                link = Gtk.LinkButton.new_with_label(url, catalog.provider(row["key"])+" ↗")
                 self.body.append(box(label(row["title"]+" · "+row["artist"],"muted",True),link))
 
     def add_now(self, pl):
@@ -478,23 +483,79 @@ class Window(Gtk.ApplicationWindow):
         else:
             self.notice("Najpierw włącz utwór.")
 
+    def import_dialog(self):
+        if self.importing:
+            self.notice("Import już trwa.")
+            return
+        dialog, layout = self.dialog("Importuj playlistę")
+        dialog.set_default_size(546, -1)
+        layout.append(label("Wklej link do publicznej playlisty. Lunora rozpozna serwis.", "muted"))
+        chips = box(gap=6)
+        for name, color in [("Spotify","#68E098"), ("Apple Music","#FF8095"), ("YouTube Music","#FF685D"), ("SoundCloud","#FFAB63")]:
+            dot = label()
+            dot.set_markup('<span foreground="'+color+'">●</span>')
+            chips.append(box(dot,label(name),gap=5,style="provider"))
+        layout.append(chips)
+        link = Gtk.Entry(placeholder_text="https://…", max_length=2048)
+        detected = label("", "accent")
+        detail = Gtk.Label(wrap=True, xalign=0, max_width_chars=58, css_classes=["muted"])
+        for item in (link,detected,detail):
+            layout.append(item)
+
+        def finish():
+            if catalog.playlist_id(link.get_text()):
+                dialog.close()
+                self.import_link(link.get_text())
+
+        confirm = button("Importuj", finish, style="primary")
+        actions = box(button("Anuluj",dialog.close),confirm)
+        actions.set_halign(Gtk.Align.END)
+        layout.append(actions)
+
+        def detect(*_):
+            key = catalog.playlist_id(link.get_text())
+            confirm.set_sensitive(bool(key))
+            detected.set_text(catalog.provider(key) if key else
+                              "Nie rozpoznano linku. Skopiuj link do całej playlisty." if link.get_text().strip() else "Link do playlisty")
+            detail.set_text("Dodamy dostępne nagrania z tej listy z zachowaniem ich kolejności."
+                            if catalog.provider(key)=="SoundCloud" else
+                            "Lunora wyszuka odpowiedniki na SoundCloud. Publiczny podgląd może być niepełny. Brakujące utwory możesz dopasować ponownie.")
+        detect()
+        link.connect("changed",detect)
+        link.connect("activate",lambda _:finish())
+        dialog.present()
+        link.grab_focus()
+        return link, confirm, detected
+
     def import_link(self, text):
-        key = catalog.spotify(text,"playlist")
+        key = catalog.playlist_id(text)
         if not key or self.importing:
             self.notice("Sprawdź link lub zakończ poprzedni import.")
             return
-        existing = next((p for p in self.lib.lists if p["source"] == key), None)
+        existing = next((p for p in self.lib.lists if catalog.identity(p["source"]) == catalog.identity(key)), None)
         if existing:
             self.resume(existing)
             return
+        token = self.importing = object()
+        self.cancel.set_visible(True)
+        self.notice(catalog.provider(key)+"  ·  Odczytuję publiczną playlistę…")
 
         def begin(result):
+            if self.importing is not token:
+                return
+            self.importing = None
+            self.cancel.set_visible(False)
+            if isinstance(result,Exception):
+                self.error(result)
+                return
             name, rows = result
             pl = self.lib.create(name, key)
+            for pos,row in enumerate(rows):
+                row["position"] = pos
             pl["missing"] = rows
             self.lib.commit()
             self.resume(pl)
-        self.fetch(lambda: catalog.playlist(key), begin)
+        background(lambda: catalog.playlist(key), begin, begin)
 
     def cancel_import(self):
         playlist = self.importing
@@ -502,7 +563,7 @@ class Window(Gtk.ApplicationWindow):
         self.cancel.set_visible(False)
         if playlist and self.selected is playlist:
             self.show_page("lists", playlist)
-        self.notice("Import zatrzymany. Możesz go wznowić w playliście.")
+        self.notice("Import zatrzymany. Wklej link ponownie, żeby wznowić.")
 
     def resume(self, pl):
         if self.importing:
@@ -510,6 +571,8 @@ class Window(Gtk.ApplicationWindow):
         self.importing = pl
         self.cancel.set_visible(True)
         pending = list(pl["missing"])
+        total = len(pending)
+        provider = catalog.provider(pl["source"])
         token = self.import_token = object()
         self.show_page("lists", pl)
 
@@ -521,19 +584,37 @@ class Window(Gtk.ApplicationWindow):
                 self.cancel.set_visible(False)
                 if self.selected is pl:
                     self.show_page("lists", pl)
-                self.notice(f"Zapisano {len(pl['songs'])} utw.  ·  Brak dopasowania dla {len(pl['missing'])}")
+                self.notice(f"{provider}  ·  Na liście {len(pl['songs'])}  ·  Do ponowienia {len(pl['missing'])}")
                 return
-            row = pending.pop(0)
-            self.notice("Dopasowuję  ·  "+row["title"])
+            direct = provider=="SoundCloud"
+            batch = pending[:16 if direct else 1]
+            del pending[:len(batch)]
+            self.notice(f"{provider}  ·  {total-len(pending)} / {total}  ·  {batch[0]['title']}")
 
-            def finish(song):
-                if self.importing is pl and self.import_token is token:
+            def lookup():
+                if direct:
+                    ids = [row["key"][3:] for row in batch]
+                    exact = {song["id"]:song for song in catalog.metadata("tracks",",".join(ids))}
+                    return [exact.get(track) for track in ids]
+                row = batch[0]
+                return [catalog.match(row,catalog.search(row["artist"]+" "+row["title"]))]
+
+            def finish(results):
+                if self.importing is not pl or self.import_token is not token:
+                    return
+                for row,song in zip(batch,results):
                     if song:
                         pl["missing"].remove(row)
-                        self.lib.add(pl, [song])
-                    advance()
-            background(lambda: catalog.match(row, catalog.search(row["artist"]+" "+row["title"])),
-                       finish, lambda _: finish(None))
+                        order = row.get("position")
+                        index = len(pl["songs"])
+                        if order is not None:
+                            index = next((i for i,old in enumerate(pl["songs"])
+                                          if old.get("import_position") is not None and
+                                          old["import_position"]>order),index)
+                        pl["songs"].insert(index,dict(song,import_position=order))
+                self.lib.commit()
+                advance()
+            background(lookup,finish,lambda _:finish([]))
         advance()
 
     def files(self):

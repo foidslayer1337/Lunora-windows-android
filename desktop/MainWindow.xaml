@@ -42,7 +42,14 @@
           AutomationProperties.Name="{Binding Name, StringFormat='Otwórz playlistę {0}'}">
         <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="48"/><ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="22"/></Grid.ColumnDefinitions>
           <Border Width="38" Height="38" CornerRadius="10" Background="#2D4032" HorizontalAlignment="Left"><Path  Width="20" Height="20" Stretch="Uniform" Data="{StaticResource DiscIcon}" Stroke="{StaticResource Mint}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False"/></Border>
-          <TextBlock Grid.Column="1" Foreground="{StaticResource Ink}" Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Margin="0,0,12,0"/>
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+            <TextBlock Foreground="{StaticResource Ink}" Text="{Binding Name}" FontSize="15" FontWeight="SemiBold"/>
+            <TextBlock Foreground="#88D9AF" Text="{Binding SourceLabel}" FontSize="12">
+              <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                <DataTrigger Binding="{Binding SourceLabel}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+              </Style.Triggers></Style></TextBlock.Style>
+            </TextBlock>
+          </StackPanel>
           <TextBlock Grid.Column="2" Text="{Binding Songs.Count,StringFormat='{}{0} utw.'}" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" Margin="0,0,12,0"/>
           <Path Grid.Column="3" Width="10" Height="10" Stretch="Uniform" Data="{StaticResource ChevronIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False"/>
         </Grid>
@@ -81,9 +88,9 @@
             <Grid Name="HeroContent"><Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <TextBlock Text="Szukaj muzyki" FontSize="38" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,2,0,20" Foreground="#F6FAEE"/>
               <Grid Grid.Row="1" Width="{Binding ActualWidth, ElementName=HeroContent}" MaxWidth="512" HorizontalAlignment="Left"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <Grid Margin="0,0,7,0"><TextBox Name="Query" MaxLength="200" Height="40" Background="#F11A201D" Padding="36,6,9,6" KeyDown="QueryKey" AutomationProperties.Name="Artysta, utwór lub link Spotify"/>
+                <Grid Margin="0,0,7,0"><TextBox Name="Query" MaxLength="2048" Height="40" Background="#F11A201D" Padding="36,6,9,6" KeyDown="QueryKey" AutomationProperties.Name="Artysta, utwór lub link do playlisty"/>
                   <Path HorizontalAlignment="Left" Margin="12,0,0,0" Width="15" Height="15" Stretch="Uniform" Data="{StaticResource SearchIcon}" Stroke="{StaticResource Muted}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False"/>
-                  <TextBlock Name="QueryHint" Text="Utwór, wykonawca lub link Spotify" Foreground="{StaticResource Muted}" Margin="37,0,10,0" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=Query}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                  <TextBlock Name="QueryHint" Text="Utwór, wykonawca lub link do playlisty" Foreground="{StaticResource Muted}" Margin="37,0,10,0" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=Query}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
                 </Grid>
                 <Button Name="RunSearch" Grid.Column="1" Style="{StaticResource Primary}" Content="Szukaj" Click="SearchClick" Padding="18,7"/>
               </Grid>
@@ -108,13 +115,14 @@
         <Grid Name="LibraryPage" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
           <TextBlock Name="LibraryTitle" Text="Biblioteka" Style="{StaticResource Heading}" Margin="0,0,0,14"/>
-          <WrapPanel Name="ShelfTools" Grid.Row="1" Margin="0,0,0,12"><Button Content="Nowa playlista" Style="{StaticResource Primary}" Click="NewList" Margin="0,0,8,3"/><Button Content="Import ze Spotify" Click="ImportClick" Margin="0,0,0,3"/></WrapPanel>
+          <WrapPanel Name="ShelfTools" Grid.Row="1" Margin="0,0,0,12"><Button Content="Nowa playlista" Style="{StaticResource Primary}" Click="NewList" Margin="0,0,8,3"/><Button Name="OpenImport" Content="Importuj playlistę" Click="ImportClick" Margin="0,0,0,3"/></WrapPanel>
           <ListBox Grid.Row="2" Name="Shelf" ItemTemplate="{StaticResource PlaylistRow}" KeyDown="ShelfKey" AutomationProperties.Name="Playlisty"/>
           <TextBlock Name="ShelfEmpty" Grid.Row="2" VerticalAlignment="Top" Margin="2,12" Foreground="{StaticResource Muted}" Text="Brak zapisanych playlist" Visibility="Collapsed" IsHitTestVisible="False"/>
           <WrapPanel Name="DetailTools" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,10">
             <Button Content="‹  Playlisty" Click="BackShelf" Margin="0,0,7,4"/>
             <CheckBox Name="Shuffle" Content="Losowo" Click="ShuffleChanged" Margin="4,0,14,4"/>
             <Button Content="Zmień nazwę" Click="RenameList" Margin="0,0,7,4"/>
+            <Button Name="RetryMissing" Visibility="Collapsed" Content="Ponów brakujące" Click="RetryImport" Margin="0,0,7,4"/>
             <Button Name="SaveCurrentButton" Content="Dodaj grany utwór" Click="SaveCurrent" Margin="0,0,0,4"/>
           </WrapPanel>
           <Grid Name="Detail" Grid.Row="2" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

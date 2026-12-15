@@ -117,6 +117,13 @@ try {
     Click-Id 'Mute'
     Wait-Until { $volume.Current.Value -eq $before } 'Unmute did not restore the volume'
     Click-Id 'PlayerTab'
+    Wait-Until { Find-Control $root 'LunoraScrollThumb' } 'Missing custom vertical scrollbar'
+    $page=(Find-Control $root 'PlayerPage').GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern)
+    $page.SetScrollPercent(-1,100)
+    Wait-Until { $page.Current.VerticalScrollPercent -gt 95 } 'Could not scroll to settings'
+    $page.SetScrollPercent(-1,0)
+    Wait-Until { $page.Current.VerticalScrollPercent -lt 5 } 'Could not return to top'
+    Write-Output 'PASS custom scrollbar and player page scrolling.'
     $eq=Find-Control $root 'EqOn'
     $switch=$eq.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
     $state=$switch.Current.ToggleState
@@ -170,6 +177,24 @@ try {
     Write-Output 'PASS phone preset, re-enable and reset during playback.'
     Click-Id 'LibraryTab'
     if ($fixture) {
+        Click-Id 'OpenImport'
+        function Find-ImportInput {
+            $pidCondition=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty,$process.Id)
+            foreach($window in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$pidCondition)){
+                $link=Find-Control $window 'Link'
+                if ($link) { return $window }
+            }
+        }
+        Wait-Until { Find-ImportInput } 'No import dialog'
+        $dlg=Find-ImportInput
+        $link=(Find-Control $dlg 'Link').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        $link.SetValue('https://soundcloud.com/artist/track')
+        Wait-Until { !(Find-Control $dlg 'ConfirmImport').Current.IsEnabled } 'Invalid URL accepted'
+        $link.SetValue('https://music.youtube.com/playlist?list=PLMC9KNkIncKtPzgY-5rmhvj7fax8fdxoj')
+        Wait-Until { (Find-Control $dlg 'ConfirmImport').Current.IsEnabled -and (Find-Control $dlg 'Detected').Current.Name -eq 'YouTube Music' } 'Provider recognition failed'
+        $dlg.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
+        Wait-Until { (Find-Control $root 'PlaylistCard').Current.IsEnabled } 'Import close failed'
+        Write-Output 'PASS import window, provider detection and invalid URL state.'
         Click-Id 'PlaylistCard'
         Wait-Until { (Find-Control (Find-Control $root 'Tracks') 'TrackDuration').Current.Name -eq '0:08' } 'Missing duration in an existing playlist'
         $restored = Get-Content -Raw $library | ConvertFrom-Json
@@ -237,6 +262,27 @@ try {
             Click-Id 'PlayerTab'
             Wait-Until { (Find-Control $root 'StreamLabel').Current.Name -like 'SoundCloud*' } 'Missing live stream label'
             Write-Output "Selected stream $((Find-Control $root 'StreamLabel').Current.Name)"
+            if ($fixture) {
+                foreach($tag in @('?si=first', '?si=second')){
+                    Click-Id 'SearchTab'
+                    $queryBox=(Find-Control $root 'Query').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+                    $queryBox.SetValue('https://soundcloud.com/the-concept-band/sets/the-royal-concept-ep'+$tag)
+                    Click-Id 'RunSearch'
+                    $end=(Get-Date).AddSeconds(60)
+                    do {
+                        Start-Sleep -Milliseconds 250
+                        $importStatus=(Find-Control $root 'Status').Current.Name
+                        if ($importStatus -like '*Do ponowienia*') { break }
+                    } while ((Get-Date) -lt $end)
+                    if ($importStatus -notlike '*Do ponowienia*') {throw "Set import failed $importStatus"}
+                    $lists=(Get-Content -Raw $library | ConvertFrom-Json).Playlists
+                    if ($lists.Count -ne 2 -or $lists[1].Songs.Count -lt 2 -or $lists[1].Songs[0].Id -ne '75206121') {throw 'Set order or identity changed'}
+                    $ids=$lists[1].Songs.Id -join ','
+                    if ($tag -eq '?si=second' -and $ids -ne $oldIds) {throw 'Repeated import changed saved recordings'}
+                    $oldIds=$ids
+                }
+                Write-Output "PASS import via search, saved SoundCloud order, repeat import and legacy playlist."
+            }
             return
         }
     } while ((Get-Date) -lt $deadline)
