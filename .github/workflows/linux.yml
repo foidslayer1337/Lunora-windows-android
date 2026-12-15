@@ -1,29 +1,61 @@
-name: Linux public playlist tests
+name: Lunora Linux Flatpak
 on:
   push:
     branches: [test/desktop-2.4.2-transitions]
+    paths: ['linux/**', 'audio/**', '.github/workflows/linux.yml', 'app/src/main/assets/catalog/lunora_catalog.py']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  preview:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+  flatpak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: |
-          python - <<'PY'
-          import json,re,urllib.request,subprocess
-          url='https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb'
-          html=urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=15).read().decode()
-          print('apple',len(html))
-          for attrs,t in re.findall(r'<script([^>]+)>(.*?)</script>',html,re.S):
-              if 'serialized-server-data' not in attrs:continue
-              for s in json.loads(t)['data'][0]['data']['sections']:
-                  print('section',s.get('id'),s.get('itemKind'),len(s.get('items',[])))
-                  for v in s.get('items',[])[:1]:
-                      print('keys',list(v.keys()))
-                      for k in ('id','title','subtitle','subtitleLinks','secondaryTitle','artistName','artistLinks','contentDescriptor','tertiaryTitleLinks','song','playParams','duration','artist','artistNames','url'):
-                          if k in v: print('item',k,str(v[k])[:230])
-          PY
+      - name: Install runtime
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends flatpak xvfb xauth dbus-x11 pulseaudio pulseaudio-utils desktop-file-utils librsvg2-common weston ffmpeg gcc pkg-config libgstreamer-plugins-base1.0-dev
+          flatpak --user remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak --user install -y --noninteractive --no-related flathub org.gnome.Platform//50
+      - name: Check sudden level changes
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -Werror audio/transitions.c -o transitions -lm
+          ./transitions
+      - name: Package and install
+        run: |
+          desktop-file-validate linux/lunora.desktop
+          bash linux/package.sh
+          flatpak --user install --bundle -y --noninteractive Lunora-Linux-2.4.2-x86_64.flatpak
+          flatpak info io.github.foidslayer1337.Lunora
+      - name: Test installed Flatpak
+        run: |
+          timeout 400 dbus-run-session -- xvfb-run -a bash linux/test.sh
+      - name: Publish tested Linux bundle
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=linux-v2.4.2
+          file=Lunora-Linux-2.4.2-x86_64.flatpak
+          sha256sum "$file" > "$file.sha256"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Lunora 2.4.2 · Linux x86_64" --notes "Open the .flatpak file in your software manager or follow the [installation instructions](https://github.com/foidslayer1337/Lunora-windows-android#linux). The first installation may download the shared GNOME 50 runtime. Revised volume leveling reacts to abrupt changes within a track and limits boost to 6 dB. Vertical scrollbars now match the dark player. Toggle Wyrównuj głośność in Korektor to compare. [Audio guide](https://github.com/foidslayer1337/Lunora-windows-android#desktop-audio)."
+            gh release upload "$tag" "$file" "$file.sha256"
+            gh release edit "$tag" --draft=false --latest=false
+          elif [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true ]; then
+            gh release upload "$tag" "$file" "$file.sha256" --clobber
+            gh release edit "$tag" --draft=false --latest=false
+          else
+            echo "Release already published. Bump version to ship another build."
+            exit 0
+          fi
+          gh release view "$tag" --json assets --jq '.assets[].url'
+          mkdir -p "$RUNNER_TEMP/verify"
+          gh release download "$tag" --dir "$RUNNER_TEMP/verify" --pattern "$file"
+          cmp "$file" "$RUNNER_TEMP/verify/$file"

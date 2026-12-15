@@ -8,7 +8,7 @@ using System.Globalization;
 namespace Lunora;
 
 public sealed record StreamInfo(string Url,string Image,string UserAgent,string Referer, string Format = "Plik lokalny");
-public sealed class Catalog
+public sealed partial class Catalog
 {
     internal static readonly HttpClient Http=new() { Timeout=TimeSpan.FromSeconds(18) };
     private readonly SemaphoreSlim slots=new(2);
@@ -195,12 +195,12 @@ public sealed class Catalog
                 if (addresses.TryGetValue(key, out var entry) && entry.Stream.Url == stream.Url) addresses.Remove(key);
         }
     }
-    public static string? PlaylistId(string text)
+    private static string? SpotifyPlaylist(string text)
     {
         var m=Regex.Match(text.Trim(),@"^(?:https://open\.spotify\.com/(?:intl-[a-z]+/)?(?:embed/)?playlist/|spotify:playlist:)([A-Za-z0-9]{22})/?(?:[?#].*)?$");
         return m.Success?m.Groups[1].Value:null;
     }
-    public async Task<(string,List<Missing>)> ReadPlaylist(string id,CancellationToken ct)
+    private async Task<(string,List<Missing>)> ReadSpotify(string id,CancellationToken ct)
     {
         string html=await Http.GetStringAsync("https://open.spotify.com/embed/playlist/"+id,ct);
         var m=Regex.Match(html,@"<script\b[^>]*\bid=""__NEXT_DATA__""[^>]*>(.*?)</script>",RegexOptions.Singleline);

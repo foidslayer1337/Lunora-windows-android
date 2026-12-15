@@ -58,6 +58,8 @@ public sealed class Playlist
 {
     public string Name { get; set; } = "";
     public string Spotify { get; set; } = "";
+    public string Source { get; set; } = "";
+    [JsonIgnore] public string SourceLabel => Catalog.Provider(Source.Length>0?Source:Spotify);
     public bool Shuffle { get; set; }
     public List<Song> Songs { get; set; } = [];
     public List<Missing> Missing { get; set; } = [];

@@ -294,7 +294,8 @@ public partial class MainWindow : Window
         Detail.Visibility=DetailTools.Visibility=Visibility.Visible;Tracks.ItemsSource=p.Songs;Tracks.Items.Refresh();
         Shuffle.IsChecked=p.Shuffle;Misses.ItemsSource=p.Missing;Misses.Items.Refresh();
         ScheduleDurations();
-        MissPanel.Visibility=p.Missing.Count>0?Visibility.Visible:Visibility.Collapsed;MissPanel.Header="Bez dopasowania ("+p.Missing.Count+")";
+        RetryMissing.Visibility=MissPanel.Visibility=p.Missing.Count>0 && import==null?Visibility.Visible:Visibility.Collapsed;
+        MissPanel.Header="Bez dopasowania ("+p.Missing.Count+")";
     }
     private void SaveDetail()
     {
@@ -400,35 +401,100 @@ public partial class MainWindow : Window
     }
     private async void ImportClick(object s,RoutedEventArgs e)
     {
-        if(Prompt("Import ze Spotify","Link do publicznej playlisty") is not {} link)return;
-        if(Catalog.PlaylistId(link) is {} id)await Import(id);else Status.Text="Wklej link do publicznej playlisty Spotify.";
+        if (import!=null) { Status.Text="Import już trwa."; return; }
+        var dialog=new ImportWindow { Owner=this };
+        if (dialog.ShowDialog()==true && dialog.Key is {} key) await Import(key);
     }
-    private async Task Import(string id)
+    private async void RetryImport(object s,RoutedEventArgs e)
     {
-        if(import!=null){Status.Text="Import już trwa.";return;}
-        var run=CancellationTokenSource.CreateLinkedTokenSource(life.Token);import=run;
+        if (detail is {} p) await Import(p.Source.Length>0?p.Source:p.Spotify,true);
+    }
+    private async Task Import(string id,bool retry=false)
+    {
+        if(import!=null || id.Length==0){Status.Text="Sprawdź playlistę i zakończ poprzedni import.";return;}
+        var run=CancellationTokenSource.CreateLinkedTokenSource(life.Token);
+        import=run;
         CancelImport.Visibility=Visibility.Visible;
-        try{
-            Status.Text="Odczytuję publiczną playlistę…";var (name,rows)=await catalog.ReadPlaylist(id,run.Token);
-            var p=library.Playlists.FirstOrDefault(x=>x.Spotify==id);
-            if(p==null){p=new Playlist{Name=name,Spotify=id};library.Playlists.Add(p);library.Save();}
-            ShowList(p);int n=0;
-            foreach(var t in rows){
-                run.Token.ThrowIfCancellationRequested();n++;
-                if(p.Songs.Any(s=>s.ImportKey==t.Key))continue;
-                Status.Text=$"Import {n}/{rows.Count} · {t.Artist} — {t.Name}";
-                var match=Catalog.Match(t,await catalog.Search(t.Artist+" "+t.Name,run.Token));run.Token.ThrowIfCancellationRequested();
-                p.Missing.RemoveAll(x=>x.Key==t.Key);
-                if(match!=null){match.ImportKey=t.Key;p.Songs.Add(match);}else p.Missing.Add(t);
-                library.Save();if(detail==p){Tracks.Items.Refresh();Misses.Items.Refresh();}
+        var provider=Catalog.Provider(id);
+        try
+        {
+            Status.Text=$"{provider}  ·  Odczytuję publiczną playlistę…";
+            var p=library.Playlists.FirstOrDefault(x=>Catalog.Identity(x.Source.Length>0?x.Source:x.Spotify)==Catalog.Identity(id));
+            List<Missing> rows;
+            if (retry && p!=null) rows=p.Missing.ToList();
+            else
+            {
+                var result=await catalog.ReadPlaylist(id,run.Token);
+                run.Token.ThrowIfCancellationRequested();
+                rows=result.Rows;
+                if(p==null)
+                {
+                    p=new Playlist {Name=result.Name};
+                    if (provider=="Spotify") p.Spotify=id;
+                    else p.Source=id;
+                    library.Playlists.Add(p);
+                }
             }
-            if(detail==p)ShowList(p);Status.Text=$"Import zakończony. Utwory: {p.Songs.Count}. Bez dopasowania: {p.Missing.Count}.";
-        }catch(OperationCanceledException) when(run.IsCancellationRequested){Status.Text="Import zatrzymany. Ponowne wklejenie linku wznowi import.";}
-        catch(Exception ex){Status.Text=ex.Message;}
-        finally{import=null;run.Dispose();CancelImport.Visibility=Visibility.Collapsed;if(detail!=null && LibraryPage.IsVisible)ShowList(detail);else if(SearchPage.IsVisible && showHome) Home();}
+            var completed=p.Songs.Select(t=>t.ImportKey).ToHashSet();
+            rows.RemoveAll(t=>completed.Contains(t.Key));
+            var known=p.Missing.Select(t=>t.Key).ToHashSet();
+            p.Missing.AddRange(rows.Where(t=>known.Add(t.Key)));
+            library.Save();
+            ShowList(p);
+            int added=0;
+            var direct=new Dictionary<string,Song>();
+            for(int i=0;i<rows.Count;++i)
+            {
+                run.Token.ThrowIfCancellationRequested();
+                var t=rows[i];
+                Status.Text=$"{provider}   ·   {i+1} / {rows.Count}   ·   {t.Name}";
+                Song? match=null;
+                try
+                {
+                    if (provider=="SoundCloud")
+                    {
+                        if (i%16==0)
+                        {
+                            direct.Clear();
+                            var ids=rows.Skip(i).Take(16).Select(r=>r.Id[3..]);
+                            foreach(var song in await catalog.Batch(ids,false,run.Token)) direct[song.Id]=song;
+                        }
+                        if (direct.TryGetValue(t.Id[3..],out var exact)) match=exact.Copy();
+                    }
+                    else match=Catalog.Match(t,await catalog.Search(t.Artist+" "+t.Name,run.Token));
+                }
+                catch(Exception ex) when (ex is IOException or TimeoutException or System.Net.Http.HttpRequestException)
+                {
+                    // The row is already on disk and can be retried later.
+                }
+                run.Token.ThrowIfCancellationRequested();
+                if (match==null) continue;
+                p.Missing.RemoveAll(x=>x.Key==t.Key);
+                match.ImportKey=t.Key;
+                p.Songs.Add(match); ++added;
+                if (provider!="SoundCloud" || i%16==15 || i+1==rows.Count)
+                {
+                    library.Save();
+                    if(detail==p) { Tracks.Items.Refresh(); Misses.Items.Refresh(); NoTracks.Visibility=Visibility.Collapsed; }
+                }
+            }
+            library.Save();
+            Status.Text=$"{provider}   ·   Dodano {added}   ·   Na liście {p.Songs.Count}   ·   Do ponowienia {p.Missing.Count}";
+        }
+        catch(OperationCanceledException) when(run.IsCancellationRequested){Status.Text="Import zatrzymany. Wklej link ponownie, żeby wznowić.";}
+        catch(Exception ex){Status.Text=ex is IOException or InvalidDataException ? ex.Message : $"Nie udało się odczytać listy z {provider}. Sprawdź dostęp i link.";}
+        finally
+        {
+            import=null;run.Dispose();CancelImport.Visibility=Visibility.Collapsed;
+            if(detail!=null && LibraryPage.IsVisible)ShowList(detail);else if(SearchPage.IsVisible && showHome) Home();
+        }
     }
     private void StopImport(object s,RoutedEventArgs e)=>import?.Cancel();
-    private void OpenOriginal(object s,MouseButtonEventArgs e){if(Misses.SelectedItem is Missing m && System.Text.RegularExpressions.Regex.IsMatch(m.Id,"^[a-zA-Z0-9]{22}$"))Process.Start(new ProcessStartInfo("https://open.spotify.com/track/"+m.Id){UseShellExecute=true});}
+    private void OpenOriginal(object s,MouseButtonEventArgs e)
+    {
+        if(Misses.SelectedItem is Missing m && Catalog.Original(m.Id) is {} url)
+            Process.Start(new ProcessStartInfo(url){UseShellExecute=true});
+    }
     private string? Prompt(string title,string hint,string value="")
     {
         var win=new Window{Owner=this,Title=title,Width=400,Height=176,WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,Foreground=Foreground,Background=Background};

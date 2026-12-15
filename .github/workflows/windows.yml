@@ -55,6 +55,12 @@ jobs:
           $exe = @(Get-ChildItem $unpacked -Recurse -Filter yt-dlp.exe -File)
           if ($exe.Count -ne 1) { throw 'Expected one resolver executable' }
           Copy-Item (Join-Path $exe[0].DirectoryName '*') $dest -Recurse
+      - name: Read public playlists using the packaged resolver
+        shell: pwsh
+        run: |
+          $bin = 'desktop/tests/bin/Release/net8.0-windows10.0.19041.0/win-x64'
+          Copy-Item package/Lunora/tools "$bin/tools" -Recurse
+          dotnet run --project desktop/tests/AudioCheck.csproj -c Release --no-build -- --playlists
       - name: Test playback and sample memory usage
         run: ./desktop/Smoke.ps1 -App (Resolve-Path package/Lunora/Lunora.exe)
       - name: Publish the tested Windows download

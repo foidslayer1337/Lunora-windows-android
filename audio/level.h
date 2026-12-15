@@ -76,6 +76,19 @@ static void level_measure(TrackLevel *s) {
     unsigned rank=s->active/3;
     int i=LEVEL_BINS-1;
     for (;i>0 && rank>=s->histogram[i];--i) rank-=s->histogram[i];
+    /* A long intro must not dominate a new, sustained louder part.
+     * Require three of the last five blocks, so a single beat spanning
+     * a block boundary cannot reset the reference. */
+    if (s->active>=5) {
+        unsigned first=0,second=0,third=0;
+        for (unsigned j=1;j<=5;++j) {
+            unsigned v=s->history[(s->cursor+LEVEL_HISTORY-j)%LEVEL_HISTORY];
+            if (v>=first) { third=second; second=first; first=v; }
+            else if (v>=second) { third=second; second=v; }
+            else if (v>third) third=v;
+        }
+        if (third>(unsigned)i) i=(int)third;
+    }
     double db=fmax(-24,fmin(6,-18-(i*.5-60)));
     if (s->active<2) db=fmin(0,db);
     s->target=pow(10,db/20);

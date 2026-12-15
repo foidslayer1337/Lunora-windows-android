@@ -177,6 +177,24 @@ try {
     Write-Output 'PASS phone preset, re-enable and reset during playback.'
     Click-Id 'LibraryTab'
     if ($fixture) {
+        Click-Id 'OpenImport'
+        function Find-ImportInput {
+            $pidCondition=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty,$process.Id)
+            foreach($window in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$pidCondition)){
+                $link=Find-Control $window 'Link'
+                if ($link) { return $window }
+            }
+        }
+        Wait-Until { Find-ImportInput } 'No import dialog'
+        $dlg=Find-ImportInput
+        $link=(Find-Control $dlg 'Link').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        $link.SetValue('https://soundcloud.com/artist/track')
+        Wait-Until { !(Find-Control $dlg 'ConfirmImport').Current.IsEnabled } 'Invalid URL accepted'
+        $link.SetValue('https://music.youtube.com/playlist?list=PLMC9KNkIncKtPzgY-5rmhvj7fax8fdxoj')
+        Wait-Until { (Find-Control $dlg 'ConfirmImport').Current.IsEnabled -and (Find-Control $dlg 'Detected').Current.Name -eq 'YouTube Music' } 'Provider recognition failed'
+        $dlg.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
+        Wait-Until { (Find-Control $root 'PlaylistCard').Current.IsEnabled } 'Import close failed'
+        Write-Output 'PASS import window, provider detection and invalid URL state.'
         Click-Id 'PlaylistCard'
         Wait-Until { (Find-Control (Find-Control $root 'Tracks') 'TrackDuration').Current.Name -eq '0:08' } 'Missing duration in an existing playlist'
         $restored = Get-Content -Raw $library | ConvertFrom-Json
