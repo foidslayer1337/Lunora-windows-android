@@ -212,7 +212,7 @@ public partial class MainWindow : Window
         if(list==Results)audio.Start(results,list.SelectedIndex,null);
         else if(detail!=null)audio.Start(detail.Songs,list.SelectedIndex,detail);
     }
-    private static T? Parent<T>(DependencyObject? item) where T:DependencyObject
+    private static T? FindParent<T>(DependencyObject? item) where T:DependencyObject
     {
         while(item!=null){
             if(item is T result)return result;
@@ -226,28 +226,28 @@ public partial class MainWindow : Window
     }
     private void PlayRow(object s,MouseButtonEventArgs e)
     {
-        if(e.OriginalSource is DependencyObject from && Parent<ButtonBase>(from)==null && Parent<ListBoxItem>(from)!=null)
+        if(e.OriginalSource is DependencyObject from && FindParent<ButtonBase>(from)==null && FindParent<ListBoxItem>(from)!=null)
             PlaySelected((ListBox)s);
     }
     private void RowKey(object s,KeyEventArgs e)
     {
-        if(e.Key==Key.Enter && Parent<ButtonBase>(e.OriginalSource as DependencyObject)==null){PlaySelected((ListBox)s);e.Handled=true;}
+        if(e.Key==Key.Enter && FindParent<ButtonBase>(e.OriginalSource as DependencyObject)==null){PlaySelected((ListBox)s);e.Handled=true;}
     }
     private void RowPlayClick(object sender,RoutedEventArgs e)
     {
-        if(sender is Button { DataContext:Song song } button && Parent<ListBox>(button) is {} list)
+        if(sender is Button { DataContext:Song song } button && FindParent<ListBox>(button) is {} list)
         { list.SelectedItem=song; PlaySelected(list); e.Handled=true; }
     }
     private void RowMenuClick(object sender,RoutedEventArgs e)
     {
-        if(sender is not Button {DataContext:Song song} button || Parent<ListBox>(button) is not {} list)return;
+        if(sender is not Button {DataContext:Song song} button || FindParent<ListBox>(button) is not {} list)return;
         list.SelectedItem=song;
         var menu=new ContextMenu{PlacementTarget=button,Placement=PlacementMode.Bottom};
         FillMenu(menu,list,song);menu.IsOpen=true;e.Handled=true;
     }
     private void AttachMenu(ListBox list)
     {
-        list.PreviewMouseRightButtonDown+=(_,e)=>{if(Parent<ListBoxItem>(e.OriginalSource as DependencyObject) is {} row)row.IsSelected=true;};
+        list.PreviewMouseRightButtonDown+=(_,e)=>{if(FindParent<ListBoxItem>(e.OriginalSource as DependencyObject) is {} row)row.IsSelected=true;};
         list.ContextMenu=new ContextMenu();
         list.ContextMenu.Items.Add(new MenuItem{Header="Odtwórz"});
         list.ContextMenuOpening+=(_,e)=>{
@@ -274,7 +274,7 @@ public partial class MainWindow : Window
         if(e.Key==Key.F && Keyboard.Modifiers==ModifierKeys.Control){Go(SearchPage);Query.Focus();Query.SelectAll();e.Handled=true;return;}
         if(e.Key!=Key.Space || Keyboard.Modifiers!=ModifierKeys.None)return;
         var target=e.OriginalSource as DependencyObject;
-        if(Parent<TextBox>(target)!=null||Parent<ButtonBase>(target)!=null||Parent<ComboBox>(target)!=null||Parent<Slider>(target)!=null)return;
+        if(FindParent<TextBox>(target)!=null||FindParent<ButtonBase>(target)!=null||FindParent<ComboBox>(target)!=null||FindParent<Slider>(target)!=null)return;
         if(audio.Current!=null){audio.Toggle();e.Handled=true;}
     }
     private void MoveSong(Song song,int step){if(detail==null)return;int n=detail.Songs.IndexOf(song),to=n+step;if(n<0||to<0||to>=detail.Songs.Count)return;detail.Songs.RemoveAt(n);detail.Songs.Insert(to,song);audio.Sync(detail);SaveDetail();Tracks.SelectedIndex=to;}
@@ -426,7 +426,7 @@ public partial class MainWindow : Window
             {
                 var result=await catalog.ReadPlaylist(id,run.Token);
                 run.Token.ThrowIfCancellationRequested();
-                rows=result.Rows;
+                rows=result.Rows.Select((row,i)=>row with {Position=i}).ToList();
                 if(p==null)
                 {
                     p=new Playlist {Name=result.Name};
@@ -471,7 +471,11 @@ public partial class MainWindow : Window
                 if (match==null) continue;
                 p.Missing.RemoveAll(x=>x.Key==t.Key);
                 match.ImportKey=t.Key;
-                p.Songs.Add(match); ++added;
+                match.ImportPosition=t.Position;
+                int next=p.Songs.FindIndex(x=>x.ImportPosition>t.Position);
+                if (next<0) p.Songs.Add(match);
+                else p.Songs.Insert(next,match);
+                ++added;
                 if (provider!="SoundCloud" || i%16==15 || i+1==rows.Count)
                 {
                     library.Save();

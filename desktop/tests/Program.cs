@@ -248,5 +248,12 @@ static async Task LivePlaylists()
         }
         else if(rows.All(r=>string.IsNullOrEmpty(r.Artist))) throw new Exception("Missing credits");
         Console.WriteLine($"PASS live playlist {Catalog.Provider(key)} {rows.Count}");
+        if (!key.StartsWith("sc:"))
+        {
+            int matched=0;
+            foreach (var row in rows.Take(3))
+                if (Catalog.Match(row,await catalog.Search(row.Artist+" "+row.Name,timeout.Token))!=null) ++matched;
+            Console.WriteLine($"Live catalogue matches {Catalog.Provider(key)} {matched}/3");
+        }
     }
 }

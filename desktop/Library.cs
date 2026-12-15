@@ -12,6 +12,7 @@ public sealed class Song : INotifyPropertyChanged
     public string FilePath { get; set; } = "";
     public string Image { get; set; } = "";
     public string ImportKey { get; set; } = "";
+    public int? ImportPosition { get; set; }
     public string Genre { get; set; } = "";
     public string[] Tags { get; set; } = [];
     public double Bpm { get; set; }
@@ -53,7 +54,10 @@ public sealed class Song : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 public sealed record Missing(string Key,string Name,string Artist,string Id)
-{ public override string ToString() => Artist+" — "+Name; }
+{
+    public int? Position { get; init; }
+    public override string ToString() => Artist+" — "+Name;
+}
 public sealed class Playlist
 {
     public string Name { get; set; } = "";

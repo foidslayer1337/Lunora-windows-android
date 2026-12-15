@@ -262,6 +262,27 @@ try {
             Click-Id 'PlayerTab'
             Wait-Until { (Find-Control $root 'StreamLabel').Current.Name -like 'SoundCloud*' } 'Missing live stream label'
             Write-Output "Selected stream $((Find-Control $root 'StreamLabel').Current.Name)"
+            if ($fixture) {
+                foreach($tag in @('?si=first', '?si=second')){
+                    Click-Id 'SearchTab'
+                    $queryBox=(Find-Control $root 'Query').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+                    $queryBox.SetValue('https://soundcloud.com/the-concept-band/sets/the-royal-concept-ep'+$tag)
+                    Click-Id 'RunSearch'
+                    $end=(Get-Date).AddSeconds(60)
+                    do {
+                        Start-Sleep -Milliseconds 250
+                        $importStatus=(Find-Control $root 'Status').Current.Name
+                        if ($importStatus -like '*Do ponowienia*') { break }
+                    } while ((Get-Date) -lt $end)
+                    if ($importStatus -notlike '*Do ponowienia*') {throw "Set import failed $importStatus"}
+                    $lists=(Get-Content -Raw $library | ConvertFrom-Json).Playlists
+                    if ($lists.Count -ne 2 -or $lists[1].Songs.Count -lt 2 -or $lists[1].Songs[0].Id -ne '75206121') {throw 'Set order or identity changed'}
+                    $ids=$lists[1].Songs.Id -join ','
+                    if ($tag -eq '?si=second' -and $ids -ne $oldIds) {throw 'Repeated import changed saved recordings'}
+                    $oldIds=$ids
+                }
+                Write-Output "PASS import via search, saved SoundCloud order, repeat import and legacy playlist."
+            }
             return
         }
     } while ((Get-Date) -lt $deadline)
