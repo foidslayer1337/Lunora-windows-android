@@ -51,3 +51,4 @@ scrollbar.vertical slider {
 }
 scrollbar.vertical:hover slider { background:#88d9af; }
 scrollbar.vertical slider:active { background:#75f4ba; }
+.provider { background:alpha(#8dffe1,.075); padding:6px 9px; border-radius:14px; font-size:12px; font-weight:600; }

@@ -69,7 +69,120 @@ def search(text):
     return metadata("search", quote(text.strip(), safe=""))
 
 
+def playlist_id(text):
+    text = text.strip()
+    if len(text) > 2048:
+        return None
+    key = spotify(text, "playlist")
+    if key:
+        return key
+    try:
+        uri = urlsplit(text)
+        if uri.scheme != "https" or uri.username is not None or uri.port not in (443, None):
+            return None
+        host, path = uri.hostname, uri.path.rstrip("/")
+    except ValueError:
+        return None
+    if host in ("youtube.com","music.youtube.com","m.youtube.com","www.youtube.com","youtu.be"):
+        if (host == "youtu.be" and re.fullmatch(r"/[\w-]{11}",path)) or (
+                host != "youtu.be" and path in ("/playlist","/watch")):
+            match = re.search(r"(?:^|&)list=([a-zA-Z0-9_-]{10,128})(?:&|$)", uri.query)
+            if match:
+                return "yt:"+match[1]
+    if host == "music.apple.com" and re.fullmatch(r"/[a-zA-Z]{2}/playlist/(?:[A-Za-z0-9%._~-]+/)?pl\.[A-Za-z0-9_-]{5,128}",path):
+        return "am:"+path
+    if host in ("soundcloud.com","www.soundcloud.com","m.soundcloud.com") and re.fullmatch(r"/[\w-]+/sets/[\w-]+",path):
+        return "sc:"+path
+    if host == "on.soundcloud.com" and re.fullmatch(r"/[a-zA-Z0-9_-]{4,80}",path):
+        return "short:"+path
+
+
+def provider(key):
+    if not key:
+        return ""
+    return {"yt":"YouTube Music","am":"Apple Music","sc":"SoundCloud",
+            "short":"SoundCloud"}.get(key.partition(":")[0], "Spotify")
+
+
+def identity(key):
+    return "am:"+key.rsplit("/",1)[-1] if key and key.startswith("am:") else key
+
+
+def original(key):
+    if re.fullmatch("[a-zA-Z0-9]{22}",key):
+        return "https://open.spotify.com/track/"+key
+    if re.fullmatch("yt:[a-zA-Z0-9_-]{11}",key):
+        return "https://music.youtube.com/watch?v="+key[3:]
+    if re.fullmatch("am:[a-zA-Z]{2}/[0-9]{1,20}",key):
+        return "https://music.apple.com/"+key[3:5]+"/song/"+key[6:]
+    if re.fullmatch("sc:[0-9]{1,16}",key):
+        return "https://api.soundcloud.com/tracks/"+key[3:]
+
+
+def apple_list(html, region):
+    script = re.search(r"""<script\b[^>]*\bid=["']serialized-server-data["'][^>]*>(.*?)</script>""", html, re.S)
+    if not script:
+        raise ValueError("Apple Music nie udostępnia podglądu tej playlisty.")
+    data = json.loads(script[1])
+    pages = data if isinstance(data,list) else data.get("data",[])
+    name = "Apple Music"
+    rows = []
+    for page in pages:
+        for section in (page.get("data") or {}).get("sections",[]):
+            for item in section.get("items") or []:
+                if section.get("itemKind") == "containerDetailHeaderLockup":
+                    name = item.get("title") or name
+                if section.get("itemKind") != "trackLockup":
+                    continue
+                song = str((item.get("contentDescriptor") or {}).get("identifiers",{}).get("storeAdamID",""))
+                if not re.fullmatch("[0-9]{1,20}",song) or not item.get("title"):
+                    continue
+                artist = item.get("artistName") or ", ".join(t.get("title","") for t in item.get("subtitleLinks") or [])
+                rows.append(dict(title=item["title"],artist=artist,key="am:"+region+"/"+song))
+        if rows:
+            return name, rows
+    raise ValueError("Brak utworów w publicznym podglądzie Apple Music.")
+
+
+def flat_list(data, youtube):
+    rows = []
+    for entry in data.get("entries") or []:
+        if not entry:
+            continue
+        track = str(entry.get("id",""))
+        title = entry.get("title") or ""
+        if not youtube:
+            if re.fullmatch("[0-9]{1,16}",track):
+                rows.append(dict(key="sc:"+track,title=title or "Nagranie "+track,artist="SoundCloud"))
+            continue
+        if not re.fullmatch("[a-zA-Z0-9_-]{11}",track) or title in ("","[Deleted video]","[Private video]"):
+            continue
+        artist = re.sub(r"(?: - Topic|VEVO)$","",entry.get("uploader") or entry.get("channel") or "",flags=re.I)
+        title = re.sub(r"\s*[\[(](?:official\s+)?(?:music\s+video|audio|video|lyric video|lyrics|visualizer|hd|4k)[\])]\s*$","",title,flags=re.I)
+        parts = re.split(r"\s+[-–—]\s+",title,1)
+        if len(parts)==2:
+            artist,title = parts
+        rows.append(dict(key="yt:"+track,title=title.strip(),artist=artist.strip()))
+    if not rows:
+        raise ValueError("Brak dostępnych utworów. Wklej link do publicznej playlisty.")
+    return data.get("title") or ("YouTube Music" if youtube else "SoundCloud"), rows
+
+
 def playlist(key):
+    if key.startswith("am:"):
+        return apple_list(request("https://music.apple.com"+key[3:], 12_000_000).decode(), key[4:6])
+    if ":" in key:
+        youtube = key.startswith("yt:")
+        if youtube:
+            url = "https://www.youtube.com/playlist?list="+key[3:]
+        elif key.startswith("short:"):
+            url = "https://on.soundcloud.com"+key[6:]
+        else:
+            url = "https://soundcloud.com"+key[3:]
+        try:
+            return flat_list(extract("--flat-playlist","--yes-playlist","--",url),youtube)
+        except (OSError,subprocess.TimeoutExpired) as exc:
+            raise ValueError(provider(key)+" nie zwrócił publicznej playlisty. Sprawdź link, dostęp i połączenie.") from exc
     page = request("https://open.spotify.com/embed/playlist/"+key).decode()
     script = re.search(r'<script\b[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>', page, re.S)
     if not script:
