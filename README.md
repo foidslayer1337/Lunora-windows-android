@@ -16,12 +16,27 @@ A lightweight music player for iOS, Android, Windows and Linux. Play local files
 ## Features
 
 - **Search** by title or artist, or paste a public Spotify track link.
-- **Playlists** support reordering, shuffle and public Spotify links. Lunora uses the Spotify preview to find matching tracks on SoundCloud. The preview may omit some tracks. You can retry missing matches. Spotify provides metadata only.
+- **Playlists** support reordering, shuffle and public Spotify links. Windows and Linux also accept Apple Music, YouTube Music and SoundCloud playlists.
 - **For You** recommends tracks based on your playlists, related recordings, genre, tags, tempo and dynamics when available.
 - **Equalizer** offers six bands from 60 Hz to 15 kHz and custom presets. Windows and Linux also have a ten-band Studio C mode. On Windows and Linux, drag a point or focus the graph and use Left/Right to select a band and Up/Down to adjust it by 1 dB. The first four classic presets match Android. Switch the EQ off to compare without losing your settings.
 - **Listening stats** show your total listening time and your top track by time played on each device.
 
 Track availability depends on the provider and your region. Changes to the public catalog or preview pages may affect search and imports.
+
+## Import a playlist on Windows or Linux
+
+Open **Biblioteka** (Windows) or **Playlisty** (Linux), choose **Importuj playlistę**, paste a public link and check the detected service. You can also paste a playlist URL in search and press Enter.
+
+| Source | Link | How Lunora finds the music |
+| --- | --- | --- |
+| SoundCloud | Public set, `soundcloud.com/artist/sets/name` | Keeps the original recording IDs in playlist order. |
+| Apple Music | `music.apple.com/…/playlist/…` | Reads song titles and artists from the public page. |
+| YouTube Music | `music.youtube.com/playlist?list=…` | Uses public playlist metadata and cleans up video titles. |
+| Spotify | `open.spotify.com/playlist/…` | Uses the public preview, which may contain fewer tracks. |
+
+Apple Music, YouTube Music and Spotify supply names for matching against SoundCloud. The recording can differ from the original. Public views can omit private, deleted, local or region-restricted tracks. Private account libraries require a public playlist link. Lunora never asks for a password or downloads a second copy of the audio for import.
+
+Stop a long import with **Zatrzymaj import**. Paste the same link again to resume, or use **Ponów brakujące** on Windows and **Ponów dopasowanie** on Linux. Matching can take several minutes for long lists. The saved playlist is a local copy. Edits at the source do not automatically sync.
 
 ## Desktop audio
 
@@ -35,7 +50,7 @@ Try **Pełnia** for a little more bass and a gentle treble lift. Use **Płasko**
 
 **Wyrównuj głośność** is on by default for Windows and Linux. It measures the music as it plays, after the equalizer, and adjusts gain independently for each track. It works for streams and local files without downloading a second copy. The first seconds and very quiet intros can still differ in level.
 
-The player ignores silence, limits increases to 6 dB and applies the same gain to both stereo channels. A fast guard responds to sudden changes such as a loud chorus after a quiet intro. The slower measurement uses up to 16 seconds of recent active audio so a single loud hit has less influence on the rest of the track. Vertical scrollbars use a slim mint handle on a dark track. To hear the original levels, turn off **Wyrównuj głośność** in **Ustawienia**. This option is saved separately from the volume slider and EQ presets.
+The player ignores silence, limits increases to 6 dB and applies the same gain to both stereo channels. A fast guard responds to sudden changes such as a loud chorus after a quiet intro. The slower measurement uses up to 16 seconds of recent active audio so a single loud hit has less influence on the rest of the track. To hear the original levels, turn off **Wyrównuj głośność** in **Ustawienia**. This option is saved separately from the volume slider and EQ presets.
 
 ### Studio C on Windows and Linux
 

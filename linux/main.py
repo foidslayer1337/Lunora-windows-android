@@ -550,6 +550,8 @@ class Window(Gtk.ApplicationWindow):
                 return
             name, rows = result
             pl = self.lib.create(name, key)
+            for pos,row in enumerate(rows):
+                row["position"] = pos
             pl["missing"] = rows
             self.lib.commit()
             self.resume(pl)
@@ -603,7 +605,13 @@ class Window(Gtk.ApplicationWindow):
                 for row,song in zip(batch,results):
                     if song:
                         pl["missing"].remove(row)
-                        pl["songs"].append(dict(song))
+                        order = row.get("position")
+                        index = len(pl["songs"])
+                        if order is not None:
+                            index = next((i for i,old in enumerate(pl["songs"])
+                                          if old.get("import_position") is not None and
+                                          old["import_position"]>order),index)
+                        pl["songs"].insert(index,dict(song,import_position=order))
                 self.lib.commit()
                 advance()
             background(lookup,finish,lambda _:finish([]))

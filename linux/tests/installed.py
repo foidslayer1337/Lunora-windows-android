@@ -447,6 +447,20 @@ sleep(.4)
 assert len(lib.lists)==count
 catalog.playlist=old_playlist
 print("PASS late playlist metadata discarded after cancellation")
+# The first track might become available after the second one was added.
+catalog.playlist=lambda _: ("Retry order",[dict(artist="Test",title="Alpha",key="x"*22),
+                                           dict(artist="Test",title="Beta",key="y"*22)])
+catalog.search=lambda _: [dict(songs[1],artist="Test",title="Beta")]
+retry_url="https://open.spotify.com/playlist/"+"9"*22
+w.import_link(retry_url)
+wait(lambda:not w.importing)
+assert w.selected["songs"][0]["title"]=="Beta"
+catalog.search=lambda _: [dict(songs[0],artist="Test",title="Alpha")]
+w.import_link(retry_url)
+wait(lambda:not w.importing)
+assert [s["title"] for s in Library().lists[-1]["songs"]]==["Alpha","Beta"]
+catalog.playlist, catalog.search = old_playlist, old_search
+print("PASS restored missing song at its original position")
 w.close()
 assert not errors
 print("PASS complete")
