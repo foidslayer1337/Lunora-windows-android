@@ -15,6 +15,10 @@ PRESETS = {"Płasko": [0]*6, "Bas": [6,4,1,0,-1,0], "Wokal": [-3,-2,2,4,3,0],
            "Elektronika": [5,3,-2,0,3,5], "Rock": [4,2,-1,-2,2,4]}
 
 
+# Hues in degrees, the rest in percent. "auto" takes the backdrop from the current cover.
+LOOK = dict(auto=True, accent=155, tint=190, colour=50, light=50, glass=50)
+
+
 def save(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -43,9 +47,11 @@ class Library:
         self.path = path
         self.state = dict(lists=[], stats={}, volume=.75, normalize=True, saver=False, discord_id="", discord_enabled=False, enabled=True,
                           eq=[0]*6, presets={}, studio=False, studio_eq=STUDIO_PRESETS["Wzorzec C"].copy(),
-                          studio_presets={})
+                          studio_presets={}, look={})
         self.notice = ""
         self.state.update(self.restore())
+        look = self.state["look"] if isinstance(self.state["look"], dict) else {}
+        self.state["look"] = {**LOOK, **{key: value for key, value in look.items() if key in LOOK}}
         if len(self.state["studio_eq"]) != 10:
             self.state["studio_eq"] = STUDIO_PRESETS["Wzorzec C"].copy()
         # A custom preset on a previous version could use a new built-in name.

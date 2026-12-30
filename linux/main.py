@@ -6,8 +6,8 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk, Gdk, GLib, Gio, Pango, GdkPixbuf
 
 import catalog
-from glass import Artwork, Stage, TrackList, backdrop
-from library import Library, PRESETS, STUDIO_PRESETS, clock
+from glass import Artwork, Stage, TrackList, backdrop, field, shade
+from library import LOOK, Library, PRESETS, STUDIO_PRESETS, clock
 from player import Player, background, local_song
 from mpris import Mpris
 from presence import Presence, valid_id
@@ -69,10 +69,10 @@ class Window(Gtk.ApplicationWindow):
         self.lib = lib
         self.discord = Presence()
         self.player = Player(lib, self.changed, self.notice)
-        self.page = self.selected = self.importing = self.timer = self.hush = self.list = None
+        self.page = self.selected = self.importing = self.timer = self.hush = self.list = self.still = None
         # Differs from "no song" so the first refresh also draws the empty player.
         self.current_art = self.tint = False
-        self.request_id = 0
+        self.request_id = self.look_save = 0
         self.results = []
         self.nav = {}
         self.art = Artwork(APP, lambda url, size: Path(url) if url.startswith("/") else catalog.cover(url, size),
@@ -84,7 +84,7 @@ class Window(Gtk.ApplicationWindow):
         side.set_hexpand(False)
         for key, name, icon in [("home","Dla Ciebie","go-home"), ("search","Szukaj","system-search"),
                                 ("lists","Playlisty","view-list"), ("eq","Korektor","audio-volume-high"),
-                                ("stats","Statystyki","starred")]:
+                                ("stats","Statystyki","starred"), ("settings","Ustawienia","emblem-system")]:
             control = button(name, lambda key=key: self.show_page(key), style="nav")
             control.set_child(box(Gtk.Image.new_from_icon_name(icon+"-symbolic"), label(name, expand=True), gap=13))
             control.set_valign(Gtk.Align.FILL)
@@ -112,8 +112,20 @@ class Window(Gtk.ApplicationWindow):
         bar = Gtk.Box()
         bar.set_visible(False)
         self.set_titlebar(bar)
-        self.stage = Stage(content, side, self.transport(), self.toast)
+        self.lights = field()
+        self.stage = Stage(content, side, self.transport(), self.toast, self.poster())
         self.set_child(self.stage)
+        self.accents = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(self.get_display(), self.accents, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION+1)
+        self.dress()
+        keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self.shortcut)
+        self.add_controller(keys)
+        pointer = Gtk.EventControllerMotion()
+        pointer.connect("motion", self.pointer_moved)
+        self.add_controller(pointer)
+        self.pointer = None
+        self.connect("notify::fullscreened", lambda *_: self.is_fullscreen() or self.cinema(False))
         self.connect("close-request", self.close_player)
         try:
             self.remote = Mpris(self, self.player)
@@ -135,10 +147,11 @@ class Window(Gtk.ApplicationWindow):
         self.request_id += 1
         self.player.stop()
         self.lib.commit()
-        for source in (self.timer, self.hush):
+        for source in (self.timer, self.hush, self.still, self.look_save):
             if source:
                 GLib.source_remove(source)
-        self.timer = self.hush = None
+        self.timer = self.hush = self.still = None
+        self.look_save = 0
         if self.remote:
             Gio.bus_unown_name(self.remote.owner)
             for reg in self.remote.registrations:
@@ -168,7 +181,83 @@ class Window(Gtk.ApplicationWindow):
                      vertical=True, gap=0)
         middle.set_valign(Gtk.Align.CENTER)
         return box(controls, self.cover, middle, button("Dodaj do playlisty", lambda: self.add_menu(p.song), "list-add"),
-                   self.mute, self.volume, style="transport", gap=10)
+                   self.mute, self.volume, button("Pełny ekran", self.toggle_cinema, "view-fullscreen"),
+                   style="transport", gap=10)
+
+    def poster(self):
+        self.big_cover = Gtk.Image(css_classes=["art"], overflow=Gtk.Overflow.HIDDEN, halign=Gtk.Align.CENTER)
+        self.big_title, self.big_artist = label("", "title"), label("", "muted")
+        text = box(self.big_title, self.big_artist, vertical=True, gap=4)
+        for item in (self.big_title, self.big_artist):
+            item.set_xalign(.5)
+            item.set_max_width_chars(48)
+        layout = box(self.big_cover, text, vertical=True, gap=26, style="poster")
+        layout.set_valign(Gtk.Align.CENTER)
+        return layout
+
+    def shortcut(self, _, key, code, state):
+        typing = isinstance(self.get_focus(), Gtk.Text)
+        if key == Gdk.KEY_F11:
+            self.unfullscreen() if self.is_fullscreen() else self.fullscreen()
+        elif key == Gdk.KEY_Escape and self.is_fullscreen():
+            self.unfullscreen()
+        elif key in (Gdk.KEY_f, Gdk.KEY_F) and not typing and not state & Gdk.ModifierType.CONTROL_MASK:
+            self.toggle_cinema()
+        else:
+            return False
+        return True
+
+    def toggle_cinema(self):
+        if self.stage.cinema:
+            self.unfullscreen()
+            self.cinema(False)
+        else:
+            self.cinema(True)
+            self.fullscreen()
+
+    def cinema(self, on):
+        """Swap the page for a large cover with the dock, or bring the page back."""
+        if self.stage.cinema == on:
+            return
+        self.stage.set_cinema(on)
+        self.show_poster()
+        self.pointer = None
+        self.rest(on)
+
+    def show_poster(self):
+        song = self.player.song if self.stage.cinema else None
+        height = self.get_height()
+        monitor = self.get_surface() and self.get_display().get_monitor_at_surface(self.get_surface())
+        if monitor:
+            height = max(height, monitor.get_geometry().height)
+        # An empty player shows the app icon. Outside this mode the large cover leaves memory.
+        size = max(220, min(560, int(height*.52)))
+        self.art.show(self.big_cover, song and song.get("image"), size)
+        self.big_title.set_text(song["title"] if song else "Wybierz utwór")
+        self.big_artist.set_text(song["artist"] if song else "")
+
+    def pointer_moved(self, _, x, y):
+        # GTK repeats the last position after a redraw, so only a real move counts.
+        if self.stage.cinema and (x, y) != self.pointer:
+            self.pointer = x, y
+            self.rest(True)
+
+    def rest(self, start):
+        """Show the dock now and hide it with the pointer after three quiet seconds."""
+        self.stage.set_quiet(False)
+        self.set_cursor(None)
+        if self.still:
+            GLib.source_remove(self.still)
+            self.still = None
+
+        def hide():
+            self.still = None
+            if self.player.active:
+                self.stage.set_quiet(True)
+                self.set_cursor_from_name("none")
+            return False
+        if start:
+            self.still = GLib.timeout_add_seconds(3, hide)
 
     def mute_clicked(self):
         current = self.lib.state["volume"]
@@ -197,6 +286,8 @@ class Window(Gtk.ApplicationWindow):
             self.title.set_text(p.song["title"] if p.song else "Wybierz utwór")
             self.artist.set_text(p.song["artist"] if p.song else "")
             self.relight(p.song and p.song.get("image"))
+            if self.stage.cinema:
+                self.show_poster()
         if self.list:
             self.list.highlight()
         self.pos.set_text(clock(p.position))
@@ -218,10 +309,20 @@ class Window(Gtk.ApplicationWindow):
             return
         self.tint = url
 
-        def done(pixbuf):
-            if self.tint == url and isinstance(pixbuf, GdkPixbuf.Pixbuf):
-                self.stage.paint(pixbuf)
-        background(lambda: backdrop(url and self.art.fetch(url, 46)), done, done)
+        def done(lights):
+            if self.tint == url and isinstance(lights, list):
+                self.lights = lights
+                self.dress()
+        background(lambda: field(url and self.art.fetch(url, 46)), done, done)
+
+    def dress(self):
+        """Apply the colour and glass settings."""
+        look = self.lib.state["look"]
+        self.accent = shade(look["accent"], 1, .87)
+        self.accents.load_from_data("@define-color mint #%02x%02x%02x;" % tuple(round(255*c) for c in self.accent), -1)
+        lights = self.lights if look["auto"] else field(hue=look["tint"])
+        self.stage.frost = look["glass"]/100
+        self.stage.paint(backdrop(lights, look["colour"], look["light"]))
 
     def playing(self, song):
         return bool(self.player.song and self.player.song["id"] == song["id"])
@@ -310,6 +411,9 @@ class Window(Gtk.ApplicationWindow):
             self.library(playlist)
         elif page == "eq":
             self.equalizer()
+        elif page == "settings":
+            self.heading.set_text("Ustawienia")
+            self.appearance()
             self.playback_settings()
         elif page == "stats":
             self.heading.set_text("Statystyki")
@@ -736,10 +840,72 @@ class Window(Gtk.ApplicationWindow):
         playing = p.ready and p.active and not p.buffering and p.position > 0
         self.discord.update(state["discord_id"] if state["discord_enabled"] else "",
                             p.song if playing else None, p.position, p.duration)
-        if self.page == "eq" and hasattr(self, "discord_status"):
+        if self.page == "settings" and hasattr(self, "discord_status"):
             if state["discord_enabled"]:
                 self.discord_status.set_text(self.discord.status if playing else "Włącz odtwarzanie")
             self.stream_label.set_text(p.format or "Brak aktywnego strumienia")
+
+    def appearance(self):
+        look = self.lib.state["look"]
+        self.look_scales, values = {}, {}
+        self.auto = Gtk.Switch(active=look["auto"], valign=Gtk.Align.CENTER)
+
+        def show():
+            for key, value in values.items():
+                value.set_text(f"{look[key]}°" if key in ("accent", "tint") else f"{look[key]}%")
+            self.dress()
+
+        def store():
+            # Dragging fires many times a second, one write after it is enough.
+            self.look_save = 0
+            self.lib.commit()
+            return False
+
+        def changed(scale, key):
+            value = round(scale.get_value())
+            if look[key] == value:
+                return
+            look[key] = value
+            if key == "tint" and look["auto"]:
+                self.auto.set_active(False)
+            show()
+            if self.look_save:
+                GLib.source_remove(self.look_save)
+            self.look_save = GLib.timeout_add(400, store)
+
+        def automatic(switch, _):
+            look["auto"] = switch.get_active()
+            show()
+            self.lib.commit()
+
+        def reset():
+            look.update(LOOK)
+            for key, scale in self.look_scales.items():
+                scale.set_value(look[key])
+            self.auto.set_active(True)
+            show()
+            self.lib.commit()
+
+        panel = box(box(label("Wygląd", "headline", True), button("Przywróć domyślny wygląd", reset)),
+                    box(label("Kolor tła z okładki", "bold", True), self.auto), vertical=True, style="graph")
+        for key, name, high in [("accent","Akcent",360), ("tint","Odcień tła",360), ("colour","Nasycenie",100),
+                                ("light","Jasność",100), ("glass","Szkło: przejrzyste – matowe",100)]:
+            scale = self.look_scales[key] = slider(look[key], 0, high)
+            scale.set_hexpand(True)
+            scale.update_property([Gtk.AccessibleProperty.LABEL], [name])
+            if high == 360:
+                scale.add_css_class("hue")
+            scale.connect("value-changed", changed, key)
+            title = label(name)
+            title.set_size_request(200, -1)
+            values[key] = label("", "time")
+            values[key].add_css_class("value")
+            values[key].set_xalign(1)
+            panel.append(box(title, scale, values[key]))
+        self.auto.connect("notify::active", automatic)
+        panel.append(label("F11: cały program na pełnym ekranie  ·  F: okładka na pełnym ekranie  ·  Esc: wyjście", "muted"))
+        self.body.append(panel)
+        show()
 
     def playback_settings(self):
         state = self.lib.state
@@ -792,7 +958,7 @@ class Window(Gtk.ApplicationWindow):
         self.saver.connect("notify::active", quality_changed)
         self.share.connect("notify::active", apply)
         link = Gtk.LinkButton.new_with_label("https://discord.com/developers/applications","Portal Discord ↗")
-        self.body.append(box(label("Ustawienia", "headline"),
+        self.body.append(box(label("Odtwarzanie", "headline"),
             box(quality,label("Oszczędzaj dane"),self.saver),self.stream_label,
             hint("Zmiana jakości od następnego uruchomienia utworu."),
             box(label("Wyrównuj głośność","bold",True),self.normalize),
@@ -894,15 +1060,15 @@ class Window(Gtk.ApplicationWindow):
             for (x0,y0),(x1,y1) in zip(points,points[1:]):
                 mid = (x0+x1)/2
                 ctx.curve_to(mid,y0,mid,y1,x1,y1)
-            ctx.set_source_rgb(.74,1,.89)
+            ctx.set_source_rgb(*self.accent)
             ctx.set_line_width(3)
             ctx.stroke_preserve()
             ctx.line_to(points[-1][0],bottom)
             ctx.line_to(points[0][0],bottom)
             ctx.close_path()
             gradient = cairo.LinearGradient(0,top,0,bottom)
-            gradient.add_color_stop_rgba(0,.74,1,.89,.42)
-            gradient.add_color_stop_rgba(1,.74,1,.89,0)
+            gradient.add_color_stop_rgba(0,*self.accent,.42)
+            gradient.add_color_stop_rgba(1,*self.accent,0)
             ctx.set_source(gradient)
             ctx.fill()
             for i, (x,y) in enumerate(points):
@@ -910,7 +1076,7 @@ class Window(Gtk.ApplicationWindow):
                 ctx.arc(x,y,7 if focused else 5.5,0,6.284)
                 ctx.set_source_rgb(1,1,1)
                 ctx.fill_preserve()
-                ctx.set_source_rgb(.74,1,.89)
+                ctx.set_source_rgb(*self.accent)
                 ctx.set_line_width(3 if focused else 1)
                 ctx.stroke()
 

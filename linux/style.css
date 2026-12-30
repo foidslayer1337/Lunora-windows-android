@@ -1,4 +1,5 @@
-/* Neutral glass. Colour comes from the cover behind it (see glass.py), mint marks what is active. */
+/* Neutral glass. Colour comes from the cover behind it (see glass.py), mint marks what is active.
+   Window.dress() replaces @mint with the accent chosen in the settings. */
 @define-color ink #f5f9fb;
 @define-color soft alpha(#e4f0f8,.68);
 @define-color mint #bdffe4;
@@ -46,10 +47,10 @@ button.nav.active {
 }
 button.nav.active image { color:@mint; }
 button.primary, button.play, button.selected {
-  color:#07251f; border-color:alpha(white,.95) alpha(white,.35) alpha(#5fbfa4,.7) alpha(white,.6);
-  background-image:linear-gradient(165deg,#e9fff6,#aef5d8 60%,#c6ffe9);
+  color:#0b1c20; border-color:alpha(white,.95) alpha(white,.35) alpha(shade(@mint,.6),.7) alpha(white,.6);
+  background-image:linear-gradient(165deg,mix(@mint,white,.65),shade(@mint,.93) 60%,mix(@mint,white,.2));
 }
-button.primary:hover, button.play:hover, button.selected:hover { background-image:linear-gradient(165deg,#ffffff,#c8ffe8); }
+button.primary:hover, button.play:hover, button.selected:hover { background-image:linear-gradient(165deg,white,mix(@mint,white,.25)); }
 button.play { min-width:24px; min-height:24px; padding:11px; border-radius:50%; }
 entry { padding:9px 15px; }
 entry.search { min-height:30px; font-size:15px; }
@@ -79,7 +80,7 @@ button.card .art { border-radius:16px; margin-bottom:8px; }
   background-image:linear-gradient(160deg,alpha(white,.13),alpha(white,.04) 45%,alpha(white,.08));
 }
 .figure { font-size:52px; font-weight:800; letter-spacing:-2.5px; color:@mint; font-feature-settings:"tnum"; margin-bottom:14px; }
-.hero .headline { margin:0; }
+.hero .headline, .graph .headline { margin:0; }
 .graph .accent { font-weight:700; font-feature-settings:"tnum"; }
 .graph flowboxchild { border-radius:99px; }
 .sheet { padding:20px 24px 24px; }
@@ -94,8 +95,15 @@ scale { padding:9px 7px; }
 scale trough { min-height:5px; min-width:5px; border:0; border-radius:9px; background:alpha(white,.2); }
 scale highlight { min-height:5px; min-width:5px; margin:0; border:0; border-radius:9px; background:@mint; }
 scale slider { min-width:14px; min-height:14px; margin:-5px; border:0; border-radius:50%; background:#fff; box-shadow:0 1px 4px alpha(black,.4); }
+scale.hue trough { min-height:9px; background:linear-gradient(90deg,#f77,#ff7 17%,#7f7 33%,#7ff 50%,#77f 67%,#f7f 83%,#f77); }
+scale.hue highlight { background:transparent; }
+scale.hue slider { margin:-4px; }
+.value { min-width:52px; }
+.poster .title { font-size:40px; }
+.poster .art { border-radius:28px; box-shadow:0 24px 60px alpha(black,.4); }
+.poster .muted { font-size:18px; }
 switch { border:0; border-radius:99px; background:alpha(white,.18); }
-switch:checked { background:#53c9a3; }
+switch:checked { background:mix(@mint,#07251f,.32); }
 switch slider { min-width:22px; min-height:22px; margin:2px; border:0; border-radius:50%; background:#fff; box-shadow:0 1px 3px alpha(black,.35); }
 
 scrollbar, scrollbar trough { background:transparent; border:0; box-shadow:none; }

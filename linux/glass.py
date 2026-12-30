@@ -4,6 +4,7 @@ GTK has no backdrop filter, so the stage draws its own: the part of the page tha
 lies under the dock is painted again, bent at the rim and blurred. Everything runs
 on the Cairo renderer, which keeps the GL driver out of memory.
 """
+import colorsys
 from collections import OrderedDict
 
 import gi
@@ -41,34 +42,55 @@ def stops(*items):
     return result
 
 
-def backdrop(path=None):
-    """Turn a cover into a soft 24×16 light field. Safe to call from a worker."""
+def shade(hue, saturation, lightness):
+    """HSL with the hue in degrees. Returns three values from 0 to 1."""
+    r, g, b = colorsys.hls_to_rgb(hue % 360/360, lightness, saturation)
+    return r, g, b
+
+
+def field(path=None, hue=None):
+    """Blur a cover, a chosen hue or the colours of the app icon into 24×16 lights.
+
+    Safe to call from a worker.
+    """
     w, h = 24, 16
-    if path:
+    if path and hue is None:
         source = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), w, h, False)
         data, stride, step = source.get_pixels(), source.get_rowstride(), source.get_n_channels()
-        field = [[tuple(data[y*stride+x*step:y*stride+x*step+3]) for x in range(w)] for y in range(h)]
+        cells = [[tuple(data[y*stride+x*step:y*stride+x*step+3]) for x in range(w)] for y in range(h)]
     else:
-        # The colours of the app icon: deep teal, moonlit mint and sky blue.
+        # Deep teal, moonlit mint and sky blue, or the same scene around another hue.
+        base, left, right = (30, 58, 72), (52, 130, 110), (40, 76, 160)
+        if hue is not None:
+            base, left, right = (tuple(255*c for c in shade(*args)) for args in
+                                 ((hue, .42, .2), (hue-24, .5, .34), (hue+30, .6, .38)))
+
         def light(x, y):
             a = max(0, 1-((x-3)**2/110+(y-2)**2/60))
             b = max(0, 1-((x-21)**2/130+(y-13)**2/70))
-            return (30+52*a+40*b, 58+130*a+76*b, 72+110*a+160*b)
-        field = [[light(x, y) for x in range(w)] for y in range(h)]
+            return tuple(n+a*l+b*r for n, l, r in zip(base, left, right))
+        cells = [[light(x, y) for x in range(w)] for y in range(h)]
     for _ in range(3):
         for horizontal in (True, False):
-            field = [[tuple(sum(field[y if horizontal else min(h-1, max(0, y+d))]
+            cells = [[tuple(sum(cells[y if horizontal else min(h-1, max(0, y+d))]
                                      [min(w-1, max(0, x+d)) if horizontal else x][c]
                                 for d in (-2, -1, 0, 1, 2))/5 for c in range(3))
                       for x in range(w)] for y in range(h)]
+    return cells
+
+
+def backdrop(cells, colour=50, light=50):
+    """Turn the lights into the picture behind the glass."""
     out = bytearray()
-    for row in field:
+    vividness, brightness = .029*colour, .5+.01*light
+    for row in cells:
         for pixel in row:
             grey = sum(pixel)/3
-            vivid = [max(0, grey+1.45*(c-grey)) for c in pixel]
+            vivid = [max(0, grey+vividness*(c-grey)) for c in pixel]
             # Bright covers are pulled down so white text keeps its contrast.
-            gain = min(.62, 74/max(1, max(vivid)))
+            gain = brightness*min(.62, 74/max(1, max(vivid)))
             out.extend(int(min(255, n+c*gain)) for n, c in zip(NIGHT, vivid))
+    w, h = len(cells[0]), len(cells)
     small = GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(bytes(out)), GdkPixbuf.Colorspace.RGB, False, 8, w, h, w*3)
     return small.scale_simple(240, 160, GdkPixbuf.InterpType.HYPER)
 
@@ -130,17 +152,40 @@ class Artwork:
 
 
 class Stage(Gtk.Widget):
-    """Backdrop, page, sidebar, dock and message pill in one glass stack."""
+    """Backdrop, page, sidebar, dock and message pill in one glass stack.
 
-    def __init__(self, page, side, dock, toast):
+    In cinema mode a large cover takes the place of the page and the sidebar.
+    """
+
+    def __init__(self, page, side, dock, toast, poster):
         super().__init__(hexpand=True, vexpand=True)
-        self.page, self.side, self.dock, self.toast = page, side, dock, toast
+        self.page, self.side, self.dock, self.toast, self.poster = page, side, dock, toast, poster
         self.floating = [side, toast, dock]
-        for child in (page, *self.floating):
+        for child in (page, poster, *self.floating):
             child.set_parent(self)
+        poster.set_child_visible(False)
         self.light = None
+        self.frost = .5
+        self.cinema = self.quiet = False
         self.areas = {}
-        self.paint(backdrop())
+        self.paint(backdrop(field()))
+
+    def set_cinema(self, on):
+        self.cinema, self.quiet = on, False
+        self.poster.set_child_visible(on)
+        for child in (self.page, self.side):
+            child.set_child_visible(not on)
+        self.queue_allocate()
+
+    def set_quiet(self, on):
+        """Leave only the cover on screen while nobody moves the pointer."""
+        if self.quiet != on:
+            self.quiet = on
+            self.queue_draw()
+
+    @property
+    def below(self):
+        return self.poster if self.cinema else self.page
 
     def paint(self, pixbuf):
         self.light = Gdk.Texture.new_for_pixbuf(pixbuf)
@@ -160,11 +205,15 @@ class Stage(Gtk.Widget):
         child.allocate(width, height, -1, Gsk.Transform().translate(Graphene.Point().init(x, y)))
 
     def do_size_allocate(self, width, height, baseline):
-        left = SIDE+EDGE
-        self.place(self.page, left, 0, width-left, height)
-        self.place(self.side, EDGE, EDGE, SIDE, height-2*EDGE)
+        left = 0 if self.cinema else SIDE+EDGE
+        if not self.cinema:
+            self.place(self.page, left, 0, width-left, height)
+            self.place(self.side, EDGE, EDGE, SIDE, height-2*EDGE)
         tall = self.dock.measure(Gtk.Orientation.VERTICAL, -1)[1]
-        wide = min(980, width-left-2*EDGE)
+        wide = min(820 if self.cinema else 980, width-left-2*EDGE)
+        if self.cinema:
+            self.poster.measure(Gtk.Orientation.HORIZONTAL, -1)
+            self.place(self.poster, 0, 0, width, max(1, height-tall-2*EDGE))
         x = left+(width-left-wide)//2
         self.place(self.dock, x, height-tall-EDGE, wide, tall)
         if self.toast.get_visible():
@@ -180,7 +229,11 @@ class Stage(Gtk.Widget):
         snapshot.push_rounded_clip(rounded(whole, corner))
         snapshot.append_scaled_texture(self.light, Gsk.ScalingFilter.LINEAR, whole)
         snapshot.pop()
-        self.snapshot_child(self.page, snapshot)
+        self.snapshot_child(self.below, snapshot)
+        if self.cinema:
+            if not self.quiet:
+                self.float(snapshot, whole, (self.toast, self.dock))
+            return
         # Rows dissolve before they reach the bottom edge under the dock.
         dock = self.areas[self.dock]
         top, bottom = dock.get_y()+8, height
@@ -190,7 +243,10 @@ class Stage(Gtk.Widget):
             ok, area = scroll.compute_bounds(self)
             if ok:
                 self.fade(snapshot, whole, SIDE+EDGE, area.get_y()+26, area.get_y(), corner)
-        for child in self.floating:
+        self.float(snapshot, whole, self.floating)
+
+    def float(self, snapshot, whole, children):
+        for child in children:
             if not child.get_visible():
                 continue
             area = self.areas[child]
@@ -223,20 +279,21 @@ class Stage(Gtk.Widget):
             snapshot.scale(.93, .62)
             snapshot.translate(Graphene.Point().init(-x-w/2, -y-h/2))
             snapshot.push_blur(3)
-            self.snapshot_child(self.page, snapshot)
+            self.snapshot_child(self.below, snapshot)
             snapshot.pop()
             snapshot.restore()
             inner = rect(x+5, y+5, w-10, h-10)
             snapshot.push_rounded_clip(rounded(inner, radius-5))
             snapshot.append_scaled_texture(self.light, Gsk.ScalingFilter.LINEAR, whole)
-            snapshot.push_blur(20)
-            self.snapshot_child(self.page, snapshot)
+            snapshot.push_blur(4+32*self.frost)
+            self.snapshot_child(self.below, snapshot)
             snapshot.pop()
-            snapshot.append_color(rgba(.03, .055, .085, .5), inner)
+            snapshot.append_color(rgba(.03, .055, .085, .2+.6*self.frost), inner)
             snapshot.pop()
         snapshot.append_linear_gradient(
             area, Graphene.Point().init(x, y), Graphene.Point().init(x+w*.3, y+h),
-            stops((0, rgba(1, 1, 1, .17)), (.45, rgba(1, 1, 1, .055)), (1, rgba(1, 1, 1, .1))))
+            stops(*((at, rgba(1, 1, 1, light*(.4+1.2*self.frost)))
+                    for at, light in ((0, .17), (.45, .055), (1, .1)))))
         snapshot.pop()
         path = Gsk.PathBuilder()
         path.add_rounded_rect(rounded(rect(x+.6, y+.6, w-1.2, h-1.2), radius-.6))

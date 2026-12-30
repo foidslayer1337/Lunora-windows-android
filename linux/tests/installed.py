@@ -198,7 +198,7 @@ assert abs(reset/flat-1)<.01 and abs(p.pipe.get_property("volume")-.42)<.001
 pad.remove_probe(probe)
 p.stop()
 print("PASS rapid skip, stale EOS and late lookup, 1 kHz RMS flat/cut/reset",flat,cut,reset)
-w.show_page("eq")
+w.show_page("settings")
 assert w.normalize.get_active()
 w.normalize.set_active(False)
 assert Library().state["normalize"] is False
@@ -220,6 +220,18 @@ w.share.set_active(True)
 assert Library().state["discord_enabled"]
 w.share.set_active(False)
 assert not Library().state["discord_enabled"]
+w.look_scales["tint"].set_value(20)
+w.look_scales["glass"].set_value(80)
+assert not w.auto.get_active() and not lib.state["look"]["auto"] and w.stage.frost==.8
+wait(lambda:Library().state["look"]["glass"]==80)
+click(w.body,"Przywróć domyślny wygląd")
+assert Library().state["look"]==lib.state["look"]==main.LOOK
+click(w.stage.dock,"Pełny ekran")
+assert w.stage.cinema and not w.stage.side.get_child_visible() and w.big_title.get_text()==w.title.get_text()
+click(w.stage.dock,"Pełny ekran")
+assert not w.stage.cinema and w.stage.side.get_child_visible()
+print("PASS appearance sliders, reset and full screen player")
+w.show_page("eq")
 click(w.body,"Pełnia")
 assert lib.state["eq"]==[3,2,0,-1,0,1]
 print("PASS optional Discord setup, quality switch, fuller preset")

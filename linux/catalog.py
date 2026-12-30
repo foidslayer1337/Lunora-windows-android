@@ -256,7 +256,8 @@ def cover(url, size=300):
     # Rows need 44 pixels. The 100-pixel file is several times smaller than the full cover.
     if not url.startswith("https://") or not (urlsplit(url).hostname or "").endswith(".sndcdn.com"):
         return None
-    url = re.sub(r"-(original|t\d+x\d+|large|crop)\.(png|jpe?g)$", "-large.jpg" if size <= 100 else "-t300x300.jpg", url)
+    edge = "large" if size <= 100 else "t300x300" if size <= 300 else "t500x500"
+    url = re.sub(r"-(original|t\d+x\d+|large|crop)\.(png|jpe?g)$", f"-{edge}.jpg", url)
     directory = CACHE/"art"
     directory.mkdir(parents=True, exist_ok=True)
     path = directory/hashlib.sha256(url.encode()).hexdigest()
