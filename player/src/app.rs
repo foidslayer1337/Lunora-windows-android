@@ -9,7 +9,7 @@ use egui::Context;
 
 use crate::covers::{Covers, Done};
 use crate::decode::{Source, is_audio};
-use crate::discord::{Discord, valid_id};
+use crate::discord::Discord;
 use crate::dsp;
 use crate::glass::Field;
 use crate::library::{self, Disk, Library, Look, Missing, Playlist, Song, Stats};
@@ -134,7 +134,6 @@ pub struct App {
     pub band: usize,
     pub preset: String,
     pub audible: i32,
-    pub discord_id: String,
     pub discord_note: String,
 
     /// Pictures on their way to the graphics card.
@@ -197,8 +196,7 @@ impl App {
             band: 0,
             preset: String::new(),
             audible: if library.volume > 0 { library.volume } else { 75 },
-            discord_id: library.discord_id.clone(),
-            discord_note: "Udostępnianie wyłączone".into(),
+            discord_note: "Wyłączone".into(),
             arrived: vec![],
             lights: None,
             lit: String::new(),
@@ -722,8 +720,9 @@ impl App {
         let playing = self.player.playing();
         let song = self.player.current.as_ref();
         if self.library.discord_enabled {
-            let track = song.filter(|_| playing).map(|s| (s.name.as_str(), s.artist.as_str()));
-            self.discord.update(&self.library.discord_id, track, position, duration);
+            let cover = song.map(|s| crate::soundcloud::cover_url(&s.image, "t500x500")).unwrap_or_default();
+            let track = song.filter(|_| playing).map(|s| (s.name.as_str(), s.artist.as_str(), cover.as_str()));
+            self.discord.update(track, position, duration);
             self.discord_note = if track.is_some() { self.discord.status().into() } else { "Włącz odtwarzanie".into() };
         }
         if let Some(media) = &mut self.media {
@@ -742,6 +741,12 @@ impl App {
                 volume: self.library.volume as f64 / 100.,
             });
         }
+    }
+
+    /// What a tick can change on the screen. While it stays the same there is nothing to paint.
+    pub fn visible_state(&self) -> (i64, bool, bool, String, Instant) {
+        let player = &self.player;
+        (player.snapshot.position_ms / 1000, player.playing(), player.wanted, player.label.clone(), self.toast_since)
     }
 
     /// When the next tick is needed even if nobody touches the window.
@@ -826,21 +831,11 @@ impl App {
 
     // Discord
 
-    pub fn save_discord(&mut self, share: Option<bool>) {
-        let id = self.discord_id.trim().to_owned();
-        if share == Some(false) {
-            self.library.discord_enabled = false;
-        } else {
-            if !valid_id(&id) && (!id.is_empty() || share == Some(true)) {
-                self.discord_note = "Wklej numeryczne Application ID (17–20 cyfr).".into();
-                return;
-            }
-            self.library.discord_enabled = !id.is_empty() && share.unwrap_or(self.library.discord_enabled);
-            self.library.discord_id = id.clone();
-        }
-        if !self.library.discord_enabled {
-            self.discord.update("", None, 0, 0);
-            self.discord_note = if id.is_empty() { "Udostępnianie wyłączone".into() } else { "ID zapisane · udostępnianie wyłączone".into() };
+    pub fn share_discord(&mut self, on: bool) {
+        self.library.discord_enabled = on;
+        if !on {
+            self.discord.update(None, 0, 0);
+            self.discord_note = "Wyłączone".into();
         }
         self.save();
         self.tick();

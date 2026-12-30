@@ -204,6 +204,7 @@ pub struct Library {
     pub normalize: bool,
     pub data_saver: bool,
     #[serde(deserialize_with = "lenient")]
+    /// Versions before 3.0 asked for an ID. Kept so that they still find it.
     pub discord_id: String,
     pub discord_enabled: bool,
     pub volume: i32,

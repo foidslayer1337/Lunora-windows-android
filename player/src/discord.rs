@@ -9,11 +9,14 @@ use serde_json::{Value, json};
 use crate::discovery::now;
 use crate::work;
 
+/// Lunora's own entry in the Discord portal. It is public: Discord shows it to everyone who sees the activity.
+const APPLICATION: &str = "1582116552499798118";
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Track {
-    id: String,
     title: String,
     artist: String,
+    cover: String,
     start: i64,
     end: i64,
 }
@@ -30,27 +33,23 @@ pub struct Discord {
     bell: Option<mpsc::Sender<()>>,
 }
 
-pub fn valid_id(id: &str) -> bool {
-    (17..=20).contains(&id.len()) && !id.starts_with('0') && id.parse::<u64>().is_ok() && !id.starts_with('+')
-}
-
 impl Discord {
     pub fn status(&self) -> &'static str {
         *self.shared.status.lock().unwrap()
     }
 
     /// `None` clears the profile.
-    pub fn update(&mut self, id: &str, track: Option<(&str, &str)>, position_ms: i64, length_ms: i64) {
-        let next = track.filter(|t| valid_id(id) && !t.0.trim().is_empty()).map(|(title, artist)| {
+    pub fn update(&mut self, track: Option<(&str, &str, &str)>, position_ms: i64, length_ms: i64) {
+        let next = track.filter(|t| !t.0.trim().is_empty()).map(|(title, artist, cover)| {
             let start = now() as i64 - position_ms.max(0) / 1000;
-            Track { id: id.into(), title: title.into(), artist: artist.into(), start, end: if length_ms > 0 { start + length_ms / 1000 } else { 0 } }
+            Track { title: title.into(), artist: artist.into(), cover: cover.into(), start, end: if length_ms > 0 { start + length_ms / 1000 } else { 0 } }
         });
         {
             let mut desired = self.shared.desired.lock().unwrap();
             let same = match (&*desired, &next) {
                 (None, None) => true,
                 (Some(a), Some(b)) => {
-                    (&a.id, &a.title, &a.artist) == (&b.id, &b.title, &b.artist) && (a.start - b.start).abs() <= 2 && (a.end - a.start - (b.end - b.start)).abs() <= 2
+                    (&a.title, &a.artist, &a.cover) == (&b.title, &b.artist, &b.cover) && (a.start - b.start).abs() <= 2 && (a.end - a.start - (b.end - b.start)).abs() <= 2
                 }
                 _ => false,
             };
@@ -73,11 +72,11 @@ fn run(shared: &Shared, rings: &mpsc::Receiver<()>) {
     let say = |text| *shared.status.lock().unwrap() = text;
     loop {
         let track = shared.desired.lock().unwrap().clone();
-        let wait = if let Some(track) = track {
-            match connect().and_then(|pipe| session(pipe, &track.id, shared, rings)) {
+        let wait = if track.is_some() {
+            match connect().and_then(|pipe| session(pipe, shared, rings)) {
                 Ok(()) => continue,
                 Err(e) if e.kind() == io::ErrorKind::BrokenPipe && e.get_ref().is_some_and(|e| e.to_string() == "quit") => return,
-                Err(e) => say(if e.kind() == io::ErrorKind::InvalidData { "Sprawdź Application ID" } else { "Oczekiwanie na Discord" }),
+                Err(e) => say(if e.kind() == io::ErrorKind::InvalidData { "Discord odrzucił połączenie" } else { "Czekam na uruchomienie Discorda" }),
             }
             Duration::from_secs(6)
         } else {
@@ -91,10 +90,10 @@ fn run(shared: &Shared, rings: &mpsc::Receiver<()>) {
 }
 
 /// Messages come on their own thread, because the pipe has no way to wait with a limit.
-fn session(mut pipe: Pipe, id: &str, shared: &Shared, rings: &mpsc::Receiver<()>) -> io::Result<()> {
+fn session(mut pipe: Pipe, shared: &Shared, rings: &mpsc::Receiver<()>) -> io::Result<()> {
     let say = |text| *shared.status.lock().unwrap() = text;
     say("Łączenie…");
-    send(&mut pipe, 0, &json!({"v": 1, "client_id": id}))?;
+    send(&mut pipe, 0, &json!({"v": 1, "client_id": APPLICATION}))?;
     let mut ear = pipe.try_clone()?;
     let (tell, heard) = mpsc::channel();
     work::thread("discord-in", move || {
@@ -110,9 +109,11 @@ fn session(mut pipe: Pipe, id: &str, shared: &Shared, rings: &mpsc::Receiver<()>
     let mut sent: Option<Track> = None;
     let mut next_send = Instant::now();
     let mut count = 0;
+    // An older client may not know the cover and the like.
+    let mut plain = false;
     loop {
         let track = shared.desired.lock().unwrap().clone();
-        let Some(track) = track.filter(|t| t.id == id) else {
+        let Some(track) = track else {
             if sent.is_some() {
                 publish(&mut pipe, None, "bye")?;
                 // Closing at once could lose the last message.
@@ -127,7 +128,7 @@ fn session(mut pipe: Pipe, id: &str, shared: &Shared, rings: &mpsc::Receiver<()>
         if ready && pending.is_empty() && sent.as_ref() != Some(&track) && Instant::now() >= next_send {
             count += 1;
             pending = format!("lunora{count}");
-            publish(&mut pipe, Some(&track), &pending)?;
+            publish(&mut pipe, Some(activity(&track, plain)), &pending)?;
             sent = Some(track);
             next_send = Instant::now() + Duration::from_secs(1);
             deadline = Some(Instant::now() + Duration::from_secs(5));
@@ -138,6 +139,12 @@ fn session(mut pipe: Pipe, id: &str, shared: &Shared, rings: &mpsc::Receiver<()>
             Ok((1, body)) => {
                 let message: Value = serde_json::from_slice(&body).unwrap_or_default();
                 match message["evt"].as_str() {
+                    Some("ERROR") if ready && !plain => {
+                        (plain, sent) = (true, None);
+                        pending.clear();
+                        next_send = Instant::now();
+                        continue;
+                    }
                     Some("ERROR") => return Err(io::ErrorKind::InvalidData.into()),
                     Some("READY") => (ready, deadline) = (true, None),
                     _ => {}
@@ -188,7 +195,7 @@ fn receive(pipe: &mut impl Read) -> io::Result<(u32, Vec<u8>)> {
     Ok((op, body))
 }
 
-fn activity(track: &Track) -> Value {
+fn activity(track: &Track, plain: bool) -> Value {
     let clip = |text: &str| text.trim().chars().take(100).collect::<String>();
     let mut times = json!({"start": track.start});
     if track.end > track.start {
@@ -199,11 +206,17 @@ fn activity(track: &Track) -> Value {
     if !track.artist.trim().is_empty() {
         activity["state"] = clip(&track.artist).into();
     }
+    if !plain {
+        // The list of friends shows the title instead of the name of the program.
+        activity["status_display_type"] = 2.into();
+        if track.cover.starts_with("https://") && track.cover.len() <= 256 {
+            activity["assets"] = json!({"large_image": track.cover, "large_text": "Lunora"});
+        }
+    }
     activity
 }
 
-fn publish(pipe: &mut impl Write, track: Option<&Track>, nonce: &str) -> io::Result<()> {
-    let activity = track.map(activity);
+fn publish(pipe: &mut impl Write, activity: Option<Value>, nonce: &str) -> io::Result<()> {
     send(pipe, 1, &json!({"cmd": "SET_ACTIVITY", "args": {"pid": std::process::id(), "activity": activity}, "nonce": nonce}))
 }
 
@@ -249,15 +262,20 @@ mod tests {
         let server = std::os::unix::net::UnixListener::bind(dir.join("discord-ipc-0")).unwrap();
         unsafe { std::env::set_var("XDG_RUNTIME_DIR", &dir) };
         let mut discord = Discord::default();
-        let id = "123456789012345678";
-        discord.update(id, Some(("Tytuł", "Kto")), 5000, 65000);
+        discord.update(Some(("Tytuł", "Kto", "https://i1.sndcdn.com/a-t500x500.jpg")), 5000, 65000);
         let (mut pipe, _) = server.accept().unwrap();
         let (op, hello) = receive(&mut pipe).unwrap();
-        assert_eq!((op, serde_json::from_slice::<Value>(&hello).unwrap()["client_id"].as_str()), (0, Some(id)));
+        assert_eq!((op, serde_json::from_slice::<Value>(&hello).unwrap()["client_id"].as_str()), (0, Some(APPLICATION)));
         send(&mut pipe, 1, &json!({"evt": "READY"})).unwrap();
         let set: Value = serde_json::from_slice(&receive(&mut pipe).unwrap().1).unwrap();
         let shown = &set["args"]["activity"];
         assert_eq!((shown["details"].as_str(), shown["state"].as_str(), shown["type"].as_i64()), (Some("Tytuł"), Some("Kto"), Some(2)));
+        assert_eq!(shown["assets"]["large_image"].as_str(), Some("https://i1.sndcdn.com/a-t500x500.jpg"));
+        // A client that refuses the extras gets the plain version.
+        send(&mut pipe, 1, &json!({"evt": "ERROR", "nonce": set["nonce"]})).unwrap();
+        let set: Value = serde_json::from_slice(&receive(&mut pipe).unwrap().1).unwrap();
+        let shown = &set["args"]["activity"];
+        assert!(shown["assets"].is_null() && shown["details"] == "Tytuł");
         assert_eq!(shown["timestamps"]["end"].as_i64().unwrap() - shown["timestamps"]["start"].as_i64().unwrap(), 65);
         send(&mut pipe, 1, &json!({"nonce": set["nonce"]})).unwrap();
         for _ in 0..40 {
@@ -267,10 +285,9 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         assert_eq!(discord.status(), "Połączono");
-        discord.update(id, None, 0, 0);
+        discord.update(None, 0, 0);
         let clear: Value = serde_json::from_slice(&receive(&mut pipe).unwrap().1).unwrap();
         assert!(clear["args"]["activity"].is_null());
-        assert!(valid_id(id) && !valid_id("12345") && !valid_id("+2345678901234567") && !valid_id("0123456789012345678"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

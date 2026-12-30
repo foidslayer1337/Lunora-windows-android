@@ -493,7 +493,14 @@ fn thumb(ui: &Ui, id: Id, centre: Pos2, rest: Vec2, held: bool) {
     let hold = spring(ui.ctx(), id.with("hold"), held as u8 as f32, 24., 0.55).0;
     let grow = 1. + 0.52 * hold;
     // Fast moves stretch the drop.
-    let (_, speed) = spring(ui.ctx(), id.with("drag"), centre.x, 60., 1.);
+    let trail = id.with("drag");
+    let speed = if hold > 0.01 {
+        spring(ui.ctx(), trail, centre.x, 60., 1.).1
+    } else {
+        // Progress moves the thumb all the time. That is no reason to paint more frames.
+        ui.data_mut(|d| d.insert_temp(trail, (centre.x, 0f32)));
+        0.
+    };
     let stretch = (speed.abs() * 0.0004).min(0.3) * hold.max(0.);
     let size = vec2(rest.x * grow * (1. + stretch), rest.y * grow * (1. - 0.4 * stretch));
     let rect = Rect::from_center_size(centre, size);

@@ -739,32 +739,17 @@ fn settings(app: &mut App, ui: &mut Ui) {
     });
     ui.add_space(14.);
     panel(ui, 20., |ui| {
-        title(ui, "Discord Rich Presence");
+        title(ui, "Discord");
         ui.add_space(14.);
-        if setting(ui, app.library.discord_enabled, "ShareDiscord", "Udostępniaj", "Pokaż tytuł, wykonawcę i czas odtwarzania na swoim profilu Discord.") {
+        let about = "Pokaż na swoim profilu tytuł, wykonawcę, okładkę i czas utworu. Wystarczy uruchomiony Discord na tym komputerze.";
+        if setting(ui, app.library.discord_enabled, "ShareDiscord", "Pokazuj, czego słucham", about) {
             let on = !app.library.discord_enabled;
-            app.save_discord(Some(on));
+            app.share_discord(on);
         }
-        let row = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 40.));
-        let (keep, open) = (button("Zapisz ID", "SaveDiscord").height(40.), button("Portal Discord", "OpenDiscord").height(40.));
-        let (a, b) = (keep.width(ui), open.width(ui));
-        let input = Rect::from_min_max(row.min, pos2(row.right() - a - b - 16., row.bottom()));
-        field(ui, input, &mut app.discord_id, Field { id: "DiscordId", label: "Discord Application ID", hint: "Application ID", limit: 20, lead: None });
-        if keep.at(ui, Rect::from_min_size(pos2(input.right() + 8., row.top()), vec2(a, 40.))).clicked() {
-            app.save_discord(None);
-        }
-        if open.at(ui, Rect::from_min_size(pos2(row.right() - b, row.top()), vec2(b, 40.))).clicked() {
-            ui.ctx().open_url(egui::OpenUrl::new_tab("https://discord.com/developers/applications"));
-        }
-        ui.add_space(50.);
-        note(
-            ui,
-            "W portalu wybierz New Application, utwórz Lunorę, skopiuj Application ID z General Information i wklej powyżej. Kliknij „Zapisz ID”, włącz „Udostępniaj” i uruchom Discord na komputerze. Użyj tylko Application ID.",
-        );
-        ui.add_space(8.);
         let status = app.discord_note.clone();
         let mint = Skin::of(ui.ctx()).mint;
-        words(ui, &status, 13.5, Weight::Semi, mint);
+        let label = words(ui, &status, 13.5, Weight::Semi, mint);
+        name(ui, &label, Role::Label, "DiscordStatus", &status);
     });
     ui.add_space(12.);
     note(ui, concat!("Lunora ", env!("CARGO_PKG_VERSION")));

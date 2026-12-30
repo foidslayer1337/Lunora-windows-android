@@ -158,13 +158,17 @@ impl Place {
 }
 
 fn icon() -> Option<Icon> {
-    // Windows takes the icon from the program file.
-    if cfg!(windows) {
-        return None;
+    #[cfg(windows)]
+    {
+        use winit::platform::windows::IconExtWindows;
+        return Icon::from_resource(1, None).ok();
     }
+    #[cfg(not(windows))]
+    {
     let image = image::load_from_memory(include_bytes!("../assets/mark.png")).ok()?.thumbnail(64, 64).into_rgba8();
     let (width, height) = image.dimensions();
     Icon::from_rgba(image.into_raw(), width, height).ok()
+    }
 }
 
 impl Running {
@@ -299,9 +303,10 @@ impl Running {
     fn beat(&mut self) -> Option<Instant> {
         let now = Instant::now();
         if self.app.next_tick().is_some() && now >= self.tick {
+            let before = self.app.visible_state();
             self.app.tick();
             self.tick = now + Duration::from_millis(500);
-            if self.visible() {
+            if self.visible() && self.app.visible_state() != before {
                 self.soon();
             }
         }
