@@ -18,6 +18,7 @@ public class MainActivity extends Activity {
     private LibraryCopy libraryCopy;
     private final java.util.concurrent.ExecutorService copyWorker = java.util.concurrent.Executors.newSingleThreadExecutor();
     private String insets = "";
+    private static long rendererLost;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -54,6 +55,17 @@ public class MainActivity extends Activity {
                 return loader.shouldInterceptRequest(uri);
             }
             @Override public void onPageFinished(WebView v, String url) { sendInsets(); }
+            @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
+                // Android may stop the page's process to free memory. Open the page again instead of closing
+                // the app. Playback runs in its service and playlists come back from storage.
+                long now = android.os.SystemClock.elapsedRealtime();
+                boolean again = rendererLost > 0 && now - rendererLost < 15000;
+                rendererLost = now;
+                // A page that fails right after opening would loop.
+                if (again) return false;
+                if (!isFinishing() && !isDestroyed()) recreate();
+                return true;
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
                 Uri target = request.getUrl();
