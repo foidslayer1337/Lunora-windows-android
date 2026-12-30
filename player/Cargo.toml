@@ -1,0 +1,55 @@
+[package]
+name = "lunora"
+version = "3.0.0"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+description = "Music player for SoundCloud and local files"
+
+[dependencies]
+egui = { version = "0.38", default-features = false }
+egui-winit = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "links", "wayland", "x11"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+indexmap = { version = "2", features = ["serde"] }
+symphonia = { version = "0.6", default-features = false, features = ["aac", "adpcm", "aiff", "alac", "caf", "flac", "isomp4", "mkv", "mp1", "mp2", "mp3", "ogg", "pcm", "vorbis", "wav"] }
+unsafe-libopus = "0.2"
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "gzip"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp", "gif"] }
+lofty = "0.26"
+sha2 = "0.11"
+regex-lite = "0.1"
+unicode-normalization = "0.1"
+memmap2 = "0.9"
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Foundation", "Media", "Media_Playback", "Storage", "Storage_Streams",
+    "Win32_Foundation", "Win32_Devices_Properties", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common", "Win32_Media_Audio", "Win32_Media_KernelStreaming", "Win32_Media_MediaFoundation", "Win32_Media_Multimedia",
+    "Win32_Security", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Memory", "Win32_System_SystemInformation",
+    "Win32_System_Threading", "Win32_System_Variant", "Win32_System_WinRT", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[target.'cfg(windows)'.build-dependencies]
+windows = { version = "0.62", features = ["Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D_Fxc"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }
+glow = "0.17"
+glutin = "0.32"
+glutin-winit = "0.5"
+libloading = "0.9"
+zbus = "5"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
