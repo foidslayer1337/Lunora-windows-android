@@ -1,3 +1,8 @@
+// Phones with an old WebView (before 86) lack this and would show an empty library.
+if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = function(...nodes) {
+  this.textContent = '';
+  this.append(...nodes);
+};
 // Appearance settings and the light behind the glass. The numbers match the desktop apps.
 const lookDefaults = {auto:true, accent:155, tint:190, colour:50, light:50, glass:50};
 const roomW = 16, roomH = 24, night = [9,14,21];

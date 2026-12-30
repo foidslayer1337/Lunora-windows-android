@@ -257,7 +257,9 @@ public class PlaybackRegressionTest {
             LibraryCopy copy=new LibraryCopy(new java.io.File(context.getFilesDir(),"library"));
             while(!(copy.read().contains("Ocalona") && copy.read().contains("\"tint\":20")) && SystemClock.elapsedRealtime()<end)SystemClock.sleep(100);
             js("sessionStorage.testLists=JSON.stringify(savedTestLists);sessionStorage.testLook=JSON.stringify(savedLook);"
-                +"localStorage.setItem('playlists','[{\"name\":');localStorage.removeItem('look');localStorage.removeItem('libraryRevision');window.staleDocument=true;location.reload()");
+                +"localStorage.setItem('playlists','[{\"name\":');localStorage.removeItem('look');localStorage.removeItem('libraryRevision');window.staleDocument=true");
+            // The app blocks navigation that the page starts itself.
+            test.runOnMainSync(view::reload);
             waitFor("!window.staleDocument && typeof restoreLibrary==='function' && copiesReady");
             assertEquals("\"Ocalona\"",js("playlists[0].name"));
             assertEquals("\"Ocalona\"",js("readStored('playlists')[0].name"));
