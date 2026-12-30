@@ -501,6 +501,24 @@ mod tests {
     }
 
     #[test]
+    fn one_loud_hit_does_not_turn_the_track_down() {
+        let c = controls(&[0.; 6], true);
+        let mut chain = Chain::new(48000, 2, &c);
+        let mut tone = |amplitude, seconds| {
+            let mut pcm = sine(1000., 48000, seconds, amplitude);
+            chain.process(&mut pcm, &c);
+            20. * rms(&pcm).log10()
+        };
+        tone(0.1, 6.);
+        let before = tone(0.1, 1.);
+        tone(0.85, 0.1);
+        tone(0.1, 0.5);
+        let after = tone(0.1, 1.);
+        assert!((after - before).abs() < 0.5, "{before:.2} and {after:.2} dB");
+        assert!(tone(0., 0.5) < -180.);
+    }
+
+    #[test]
     fn curve_changes_fade() {
         let (a, b) = (controls(&[0.; 6], false), controls(&[12., 12., 0., -12., 0., 6.], false));
         let mut chain = Chain::new(44100, 2, &a);

@@ -96,8 +96,12 @@ fn session(mut pipe: Pipe, shared: &Shared, rings: &mpsc::Receiver<()>) -> io::R
     send(&mut pipe, 0, &json!({"v": 1, "client_id": APPLICATION}))?;
     let mut ear = pipe.try_clone()?;
     let (tell, heard) = mpsc::channel();
+    let line = Line(pipe.try_clone()?, Arc::new(()));
+    let open = Arc::downgrade(&line.1);
     work::thread("discord-in", move || {
-        while let Ok(message) = receive(&mut ear) {
+        while wait(&ear, &open).is_ok()
+            && let Ok(message) = receive(&mut ear)
+        {
             if tell.send(message).is_err() {
                 break;
             }
@@ -220,6 +224,37 @@ fn publish(pipe: &mut impl Write, activity: Option<Value>, nonce: &str) -> io::R
     send(pipe, 1, &json!({"cmd": "SET_ACTIVITY", "args": {"pid": std::process::id(), "activity": activity}, "nonce": nonce}))
 }
 
+/// Hangs up when the session ends, however it ends.
+struct Line(#[cfg_attr(windows, allow(dead_code))] Pipe, Arc<()>);
+
+impl Drop for Line {
+    fn drop(&mut self) {
+        #[cfg(not(windows))]
+        let _ = self.0.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+/// Windows makes a write wait for a read that has begun on the same pipe, so a read may only begin when there is something to read.
+#[cfg(windows)]
+fn wait(pipe: &Pipe, open: &std::sync::Weak<()>) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::{Foundation::HANDLE, System::Pipes::PeekNamedPipe};
+    while open.strong_count() > 0 {
+        let mut ready = 0;
+        unsafe { PeekNamedPipe(HANDLE(pipe.as_raw_handle()), None, 0, None, Some(&mut ready), None) }.map_err(io::Error::other)?;
+        if ready >= 8 {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    Err(io::ErrorKind::NotConnected.into())
+}
+
+#[cfg(not(windows))]
+fn wait(_: &Pipe, _: &std::sync::Weak<()>) -> io::Result<()> {
+    Ok(())
+}
+
 #[cfg(windows)]
 type Pipe = std::fs::File;
 #[cfg(not(windows))]
@@ -251,19 +286,45 @@ fn connect() -> io::Result<Pipe> {
     Err(io::ErrorKind::NotFound.into())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn profile_is_set_and_cleared() {
+    #[cfg(unix)]
+    fn serve() -> Option<impl FnOnce() -> Pipe> {
         let dir = std::env::temp_dir().join(format!("lunora-discord-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let server = std::os::unix::net::UnixListener::bind(dir.join("discord-ipc-0")).unwrap();
         unsafe { std::env::set_var("XDG_RUNTIME_DIR", &dir) };
+        Some(move || {
+            let pipe = server.accept().unwrap().0;
+            std::fs::remove_dir_all(dir).unwrap();
+            pipe
+        })
+    }
+
+    #[cfg(windows)]
+    fn serve() -> Option<impl FnOnce() -> Pipe> {
+        use std::os::windows::io::FromRawHandle;
+        use windows::Win32::{Storage::FileSystem::*, System::Pipes::*};
+        let flags = PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE;
+        let pipe = unsafe { CreateNamedPipeW(windows::core::w!(r"\\.\pipe\discord-ipc-0"), flags, PIPE_TYPE_BYTE | PIPE_WAIT, 1, 65536, 65536, 0, None) };
+        // With Discord running the name is taken.
+        let pipe = (!pipe.is_invalid()).then(|| unsafe { Pipe::from_raw_handle(pipe.0) })?;
+        Some(move || {
+            use std::os::windows::io::AsRawHandle;
+            // Fails when the other side was faster, and that is fine.
+            let _ = unsafe { ConnectNamedPipe(windows::Win32::Foundation::HANDLE(pipe.as_raw_handle()), None) };
+            pipe
+        })
+    }
+
+    #[test]
+    fn profile_is_set_and_cleared() {
+        let Some(accept) = serve() else { return eprintln!("skipped, Discord is running") };
         let mut discord = Discord::default();
         discord.update(Some(("Tytuł", "Kto", "https://i1.sndcdn.com/a-t500x500.jpg")), 5000, 65000);
-        let (mut pipe, _) = server.accept().unwrap();
+        let mut pipe = accept();
         let (op, hello) = receive(&mut pipe).unwrap();
         assert_eq!((op, serde_json::from_slice::<Value>(&hello).unwrap()["client_id"].as_str()), (0, Some(APPLICATION)));
         send(&mut pipe, 1, &json!({"evt": "READY"})).unwrap();
@@ -288,6 +349,6 @@ mod tests {
         discord.update(None, 0, 0);
         let clear: Value = serde_json::from_slice(&receive(&mut pipe).unwrap().1).unwrap();
         assert!(clear["args"]["activity"].is_null());
-        std::fs::remove_dir_all(dir).unwrap();
+        assert!(receive(&mut pipe).is_err(), "the line stayed open");
     }
 }
