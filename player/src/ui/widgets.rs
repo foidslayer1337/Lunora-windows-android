@@ -206,7 +206,9 @@ pub fn note(ui: &mut Ui, text: &str) -> Response {
 
 /// Name a control for screen readers and for the tests.
 pub fn name(ui: &Ui, response: &Response, kind: Role, author: &str, text: &str) {
-    response.widget_info(|| WidgetInfo::labeled(kind, response.enabled(), text));
+    // Something to press that does not listen to clicks is switched off. Screen readers have to know.
+    let enabled = response.enabled() && (kind != Role::Button || response.sense.senses_click());
+    response.widget_info(|| WidgetInfo::labeled(kind, enabled, text));
     ui.ctx().accesskit_node_builder(response.id, |node| node.set_author_id(author));
 }
 
