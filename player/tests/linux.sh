@@ -33,7 +33,7 @@ done
 mkdir -p "$data"
 printf '{"playlists":[{"name":"Cardio","songs":[{"name":"First","artist":"Test","file_path":"%s"},{"name":"Stream","artist":"Test","id":"343609555"}]}]}' "$work/1.mp3" > "$data/library.json"
 
-parec --device=lunora.monitor --raw --format=s16le --channels=1 --rate=8000 > "$work/monitor.raw" &
+parec --device=lunora.monitor --raw --format=s16le --channels=1 --rate=8000 --latency-msec=20 > "$work/monitor.raw" &
 monitor=$!
 start --filesystem="$work:ro" "$id" "$work"/1.mp3 "$work"/2.flac "$work"/3.ogg "$work"/4.m4a "$work"/5.opus "$work"/6.wav
 call org.freedesktop.DBus.Properties.Get org.mpris.MediaPlayer2 Identity | grep Lunora
