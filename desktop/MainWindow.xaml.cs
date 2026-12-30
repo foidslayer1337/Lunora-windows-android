@@ -260,7 +260,7 @@ public partial class MainWindow : Window
         {
             var file = await Covers.FileFor(Catalog.CoverUrl(song.Image,"t500x500"),run.Token);
             if (file == null) return;
-            var art = await Task.Run(() => Covers.Decode(file,620), run.Token);
+            var art = await Covers.Work(() => Covers.Decode(file,620), run.Token);
             if (!run.IsCancellationRequested) PosterArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
         }
         catch (Exception ex) when (ex is IOException or NotSupportedException or FormatException or OperationCanceledException
@@ -746,7 +746,7 @@ public partial class MainWindow : Window
         {
             var file = await Covers.FileFor(Catalog.CoverUrl(source),run.Token);
             if (file == null || run.IsCancellationRequested) return;
-            var art = await Task.Run(() => Covers.Decode(file,190), run.Token);
+            var art = await Covers.Work(() => Covers.Decode(file,190), run.Token);
             if (!run.IsCancellationRequested) StatArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
         }
         catch (Exception ex) when (ex is IOException or NotSupportedException or FormatException or OperationCanceledException
@@ -762,7 +762,7 @@ public partial class MainWindow : Window
         try{
             var path=await Covers.FileFor(source,run.Token);
             if(path==null||run.IsCancellationRequested)return;
-            var (bitmap,field)=await Task.Run(()=>(Covers.Decode(path,190),Glass.Field(path)),run.Token);
+            var (bitmap,field)=await Covers.Work(()=>(Covers.Decode(path,190),Glass.Field(path)),run.Token);
             run.Token.ThrowIfCancellationRequested();
             Artwork.Background=MiniArt.Background=new ImageBrush(bitmap){Stretch=Stretch.UniformToFill};
             // The cover lights the room behind the glass.

@@ -1,8 +1,11 @@
+using System.Buffers;
 using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 namespace Lunora;
 
 internal static class Covers
@@ -55,7 +58,20 @@ internal static class Covers
         }
     }
 
-    /// <summary>Decode at the size it is shown. The full picture never reaches memory.</summary>
+    private static readonly Lazy<Dispatcher> painter = new(() =>
+    {
+        var ready = new TaskCompletionSource<Dispatcher>();
+        var thread = new Thread(() => { ready.SetResult(Dispatcher.CurrentDispatcher); Dispatcher.Run(); }, 256 * 1024)
+            { IsBackground = true, Name = "Covers" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return ready.Task.Result;
+    });
+    /// <summary>Run picture work on one thread. WPF keeps a dispatcher and a window for every thread that touches a bitmap.</summary>
+    internal static Task<T> Work<T>(Func<T> job, CancellationToken token = default) =>
+        painter.Value.InvokeAsync(job, DispatcherPriority.Normal, token).Task;
+
+    /// <summary>Decode at the size it is shown and keep only the pixels, without the decoder and its source.</summary>
     internal static BitmapSource Decode(string path, int width)
     {
         using var stream = File.OpenRead(path);
@@ -65,7 +81,16 @@ internal static class Covers
         image.CacheOption = BitmapCacheOption.OnLoad;
         image.DecodePixelWidth = width;
         image.EndInit();
-        image.Freeze();
-        return image;
+        var plain = new FormatConvertedBitmap(image, PixelFormats.Pbgra32, null, 0);
+        int stride = plain.PixelWidth * 4;
+        var pixels = ArrayPool<byte>.Shared.Rent(stride * plain.PixelHeight);
+        try
+        {
+            plain.CopyPixels(pixels, stride, 0);
+            var copy = BitmapSource.Create(plain.PixelWidth, plain.PixelHeight, 96, 96, PixelFormats.Pbgra32, null, pixels, stride);
+            copy.Freeze();
+            return copy;
+        }
+        finally { ArrayPool<byte>.Shared.Return(pixels); }
     }
 }

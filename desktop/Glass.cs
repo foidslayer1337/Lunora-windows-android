@@ -257,7 +257,7 @@ public static class Thumbs
             {
                 var file = await Covers.FileFor(Catalog.CoverUrl(url, edge <= 100 ? "large" : "t300x300"), CancellationToken.None);
                 if (file == null) return;
-                var bitmap = await Task.Run(() => Covers.Decode(file, edge));
+                var bitmap = await Covers.Work(() => Covers.Decode(file, edge));
                 var art = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill };
                 art.Freeze();
                 if (!cache.TryGetValue(key, out hit)) cache[key] = hit = recent.AddFirst((key, art));
