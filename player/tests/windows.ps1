@@ -126,9 +126,12 @@ try {
     Invoke-Id 'EqPreset1'
     Wait-Until { $l = Read-Library; $l.Eq -and (Join-Gains $l) -eq '6,4,1,0,-1,0' } 'Bass differs from the phone'
     Invoke-Id 'EqPreset7'
+    # Two presses within one frame are more than a hand can do, so wait for each.
+    Wait-Until { (Join-Gains (Read-Library)) -eq '3,2,0,-1,0,1' } 'The full sound preset was not saved'
     Invoke-Id 'StudioMode'
     Wait-Until { $l = Read-Library; $l.Studio -and $l.StudioGains.Count -eq 10 -and (Join-Gains $l) -eq '3,2,0,-1,0,1' } 'Studio C lost the classic curve'
     Invoke-Id 'ClassicMode'
+    Wait-Until { !(Read-Library).Studio } 'Classic mode did not come back'
     Invoke-Id 'ResetEqButton'
     Wait-Until { (Join-Gains (Read-Library)) -eq '0,0,0,0,0,0' } 'The curve was not cleared'
     Write-Output 'PASS equalizer'
