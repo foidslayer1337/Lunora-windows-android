@@ -8,6 +8,7 @@
   --ink: #f5f9fb;
   --muted: #e4f0f8b4;
   --mint: hsl(var(--hue) 100% 87%);
+  --mint-soft: hsl(var(--hue) 100% 87%/.2); --mint-faint: hsl(var(--hue) 100% 87%/.05);
   --accent: hsl(var(--hue) 56% 50%);
   --primary: linear-gradient(165deg,hsl(var(--hue) 100% 96%),hsl(var(--hue) 78% 82%) 60%,hsl(var(--hue) 100% 89%));
   --edge: #ffffff3d;
@@ -18,6 +19,21 @@
   color: var(--ink);
   background: #0d1720;
 }
+/* Black and white. The room is painted grey by look.js, so only pictures need a filter. */
+.mono {
+  --mint: #f4f4f4; --mint-soft: #ffffff2e; --mint-faint: #ffffff0d; --accent: #9b9b9b; --muted: #ffffffa8;
+  --primary: linear-gradient(165deg,#fff,#d6d6d6 60%,#f1f1f1);
+  background: #0a0a0a;
+}
+.mono img,.mono .sleeve {filter:grayscale(1)}
+.mono .sleeve img {filter:none}
+.mono .sleeve {background-color:#242424}
+.mono footer,.mono dialog {background:var(--glass),rgb(10 10 10/calc(.24 + .6*var(--frost)))}
+.mono dialog,.mono #islandPanel {background-color:#1c1c1ced}
+.mono .primary,.mono .searchbox button,.mono #bigPlay,.mono #importForm button,.mono .eqPresets [aria-pressed=true] {color:#111}
+.mono .fade {background:linear-gradient(transparent,#070707c4 78%)}
+.mono .unusedInMono {opacity:.35;pointer-events:none}
+.mono input.hue::-webkit-slider-runnable-track {background:linear-gradient(90deg,#888,#ddd,#aaa,#ccc,#666,#999,#888)}
 *,*::before,*::after {box-sizing:border-box}
 [hidden] {display:none!important}
 body {margin:0;min-height:100vh}
@@ -35,8 +51,8 @@ small,#artist,#clock,#islandTime,#playlistInfo {color:var(--muted)}
 .icon .solid,.solid {fill:currentColor;stroke:none}
 button,input,summary,.local {font:inherit;-webkit-tap-highlight-color:transparent}
 button,.local,summary {cursor:pointer}
-button,.local {border:1px solid var(--edge);background:linear-gradient(160deg,#ffffff2b,#ffffff0f 55%,#ffffff1a);color:var(--ink);border-radius:99px;padding:9px 17px;min-height:44px;font-size:15px;font-weight:580;box-shadow:inset 0 1px 0 #ffffff2e;transition:transform .18s,background-color .2s}
-button:active:not(:disabled),.local:active {transform:scale(.965);background-color:#ffffff1c}
+button,.local {border:1px solid var(--edge);background:linear-gradient(160deg,#ffffff2b,#ffffff0f 55%,#ffffff1a);color:var(--ink);border-radius:99px;padding:9px 17px;min-height:44px;font-size:15px;font-weight:580;box-shadow:inset 0 1px 0 #ffffff2e;transition:transform .42s cubic-bezier(.2,1.9,.4,1),background-color .2s}
+button:active:not(:disabled),.local:active {transform:scale(.95);background-color:#ffffff24;transition-duration:.09s,.09s}
 button:disabled {opacity:.4;cursor:default}
 .primary,.searchbox button,#bigPlay,#importForm button {background:var(--primary);color:#0b1c20;border-color:#ffffff80;box-shadow:inset 0 1px 1px #fff}
 :focus-visible {outline:2px solid var(--mint);outline-offset:2px}
@@ -44,7 +60,10 @@ input:not([type=range]):not([type=file]) {min-width:0;width:100%;padding:11px 15
 input::placeholder {color:var(--muted);opacity:1}
 /* Cards lie on the still backdrop, so they need no blur of their own. Only the player and sheets, which cover moving content, blur it. */
 .glass,#misses {border:1px solid var(--edge);border-radius:26px;background:var(--glass);box-shadow:var(--rim)}
-footer,dialog {border:1px solid #ffffff52;background:var(--glass),rgb(9 14 21/calc(.2 + .6*var(--frost)));box-shadow:var(--rim),0 10px 30px #04080f73;backdrop-filter:saturate(160%) blur(calc(4px + 32px*var(--frost)))}
+/* Light caught by the rim: bright where it enters, weaker where it leaves, none between. Painted once. */
+.glass,footer,.playlistCard,.sleeve {position:relative}
+.glass::after,footer::after,dialog::after,.sleeve::after {content:"";position:absolute;z-index:1;top:-1px;right:-1px;bottom:-1px;left:-1px;padding:1.4px;border-radius:inherit;pointer-events:none;background:linear-gradient(145deg,#ffffffd9,#ffffff40 18%,#ffffff05 42%,#ffffff08 62%,#ffffff38 84%,#ffffff9e);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+footer,dialog {border:1px solid #ffffff24;background:var(--glass),rgb(9 14 21/calc(.2 + .6*var(--frost)));box-shadow:var(--rim),0 10px 30px #04080f73;backdrop-filter:saturate(160%) blur(calc(4px + 32px*var(--frost)))}
 .searchbox {display:flex;align-items:center;gap:4px;padding:4px 4px 4px 16px;margin:0 0 16px;border-radius:99px}
 .searchbox .icon {width:19px;color:var(--muted)}
 .searchbox input[type=search] {border:0;background:transparent;padding-left:10px;padding-right:10px}
@@ -69,7 +88,7 @@ small {font-size:13px}
 .songline strong {font-weight:620}
 .more {width:42px;padding:0;letter-spacing:1px;font-size:11px;color:var(--muted)}
 .trackDuration {flex:none;min-width:3ch;white-space:nowrap;text-align:right;font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted)}
-.currentTrack {background:linear-gradient(100deg,hsl(var(--hue) 100% 87%/.2),hsl(var(--hue) 100% 87%/.05))}
+.currentTrack {background:linear-gradient(100deg,var(--mint-soft),var(--mint-faint))}
 .currentTrack strong,.currentTrack .trackDuration {color:var(--mint)}
 .listActions,.eqActions {display:flex;flex-wrap:wrap;gap:8px}
 #playlistTitle {margin:14px 0 2px}
@@ -99,7 +118,9 @@ progress {display:block;width:100%;height:8px;margin:12px 0;accent-color:var(--m
 .timeline {display:grid}
 input[type=range] {-webkit-appearance:none;appearance:none;width:100%;height:32px;margin:0;background:transparent;cursor:pointer}
 input[type=range]::-webkit-slider-runnable-track {height:6px;border-radius:6px;background:linear-gradient(90deg,var(--mint) var(--fill,0%),#ffffff33 var(--fill,0%))}
-input[type=range]::-webkit-slider-thumb {-webkit-appearance:none;appearance:none;width:18px;height:18px;margin-top:-6px;border-radius:50%;background:#fff;box-shadow:0 1px 6px #0007}
+input[type=range]::-webkit-slider-thumb {-webkit-appearance:none;appearance:none;width:18px;height:18px;margin-top:-6px;border-radius:50%;background:#fff;box-shadow:0 1px 6px #0007;transition:transform .32s cubic-bezier(.2,1.8,.4,1),background-color .16s}
+/* A held thumb becomes a drop of glass, so the colour below it can be seen. */
+input[type=range]:active::-webkit-slider-thumb {transform:scale(1.7,1.45);background-color:#ffffff2e;box-shadow:inset 0 1px 1px #fff,inset 0 -1px 2px #ffffffa8,inset 0 0 5px #ffffff66,0 2px 9px #0006}
 input.hue::-webkit-slider-runnable-track {height:12px;border-radius:12px;box-shadow:inset 0 0 0 1px #ffffff40;background:linear-gradient(90deg,#f77,#ff7,#7f7,#7ff,#77f,#f7f,#f77)}
 input.hue::-webkit-slider-thumb {width:22px;height:22px;margin-top:-5px}
 #clock,#islandTime {font-size:12px;font-variant-numeric:tabular-nums}
@@ -110,11 +131,13 @@ input.hue::-webkit-slider-thumb {width:22px;height:22px;margin-top:-5px}
 .eqHead,.eqScale {display:flex;align-items:center;justify-content:space-between}
 .eqHead h2 {margin:0}
 .switch {position:relative;width:52px;flex:none;padding:0;border:0;background:transparent;box-shadow:none}
-.switch::before,.switch::after {content:"";position:absolute;top:50%;border-radius:99px;transform:translateY(-50%);transition:transform .22s,background .22s}
+.switch::before,.switch::after {content:"";position:absolute;top:50%;border-radius:99px;transform:translateY(-50%);transition:transform .42s cubic-bezier(.2,1.7,.4,1),background .22s}
 .switch::before {right:0;left:0;height:30px;background:#ffffff24;box-shadow:inset 0 0 0 1px var(--edge)}
-.switch::after {left:4px;width:22px;height:22px;background:white;box-shadow:0 2px 5px #0004}
+.switch::after {left:4px;width:25px;height:22px;background:linear-gradient(#fff,#eef4f7);box-shadow:0 2px 6px #0005,inset 0 -1px 1px #0000001a}
+.switch:active::after {width:29px}
+.switch:active {transform:none!important}
 .switch[aria-checked=true]::before {background:var(--accent)}
-.switch[aria-checked=true]::after {transform:translate(22px,-50%)}
+.switch[aria-checked=true]::after {transform:translate(19px,-50%)}
 .eqPresets {display:flex;overflow:auto;gap:6px;padding:12px 2px;scrollbar-width:none}
 .eqPresets button {white-space:nowrap;font-size:13px;min-height:40px}
 .eqPresets [aria-pressed=true] {background:var(--primary);color:#0b1c20;border-color:#ffffff80}
@@ -125,7 +148,7 @@ input.hue::-webkit-slider-thumb {width:22px;height:22px;margin-top:-5px}
 #graph.bypass {filter:grayscale(1);opacity:.55}
 #curve {display:block;width:100%;height:100%}
 #handles button {position:absolute;transform:translate(-50%,-50%);width:38px;height:44px;padding:0;border:0;background:transparent;box-shadow:none}
-#handles button::after {content:"";display:block;width:14px;height:14px;margin:auto;border-radius:50%;background:#fff;box-shadow:0 0 0 4px hsl(var(--hue) 100% 87%/.16),0 2px 4px #0007}
+#handles button::after {content:"";display:block;width:14px;height:14px;margin:auto;border-radius:50%;background:#fff;box-shadow:0 0 0 4px var(--mint-soft),0 2px 4px #0007}
 #ticks {height:18px} #ticks span {position:absolute;transform:translateX(-50%);white-space:nowrap}
 .eqActions {margin-top:14px}
 
@@ -165,7 +188,8 @@ footer.refracting {backdrop-filter:url("#dock-lens") saturate(160%) blur(calc(2p
 #toggle .icon {width:24px;height:24px}
 .mini.swiping #now {transition:none}
 #tabs {--tab:0;position:relative;display:flex;isolation:isolate;touch-action:pan-y;user-select:none;-webkit-user-select:none}
-#tabs::before {content:"";position:absolute;z-index:-1;top:0;bottom:0;left:0;width:20%;border-radius:25px;border:1px solid #ffffff3d;background:linear-gradient(155deg,#ffffff38,#ffffff0d 55%,#ffffff24);box-shadow:inset 0 1px 1px #ffffff80;transform:translateX(calc(100%*var(--tab)));transition:transform .32s cubic-bezier(.2,.8,.2,1.08)}
+#tabs::before {content:"";position:absolute;z-index:-1;top:0;bottom:0;left:0;width:20%;border-radius:25px;border:1px solid #ffffff3d;background:linear-gradient(155deg,#ffffff38,#ffffff0d 55%,#ffffff24);box-shadow:inset 0 1px 1px #ffffff80;transform:translateX(calc(100%*var(--tab)));transition:transform .5s cubic-bezier(.24,1.42,.42,1)}
+#tabs.flow::before {animation:flow .46s ease-out}
 #tabs button {display:grid;justify-items:center;gap:2px;flex:1;min-width:0;min-height:52px;padding:7px 0 6px;border:0;background:transparent;box-shadow:none;font-size:clamp(10px,2.8vw,12px);font-weight:560;letter-spacing:-.01em;color:var(--muted);transition:color .16s}
 #tabs [aria-current] {color:var(--ink)}
 #tabs button:active {transform:none;background:transparent}
@@ -186,6 +210,7 @@ dialog form,#options {display:grid;gap:8px}
 #options button {text-align:left}
 #options .primary {text-align:center}
 #sheet [value=close] {color:var(--mint)}
+@keyframes flow {35%{border-radius:32px;box-shadow:inset 0 1px 1px #fff,inset 14px 0 18px -12px #ffffff80,inset -14px 0 18px -12px #ffffff80;filter:brightness(1.25)}}
 @keyframes enter {from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 main>section:not([hidden]),dialog[open] {animation:enter .22s ease-out}
 
@@ -209,7 +234,7 @@ main>section:not([hidden]),dialog[open] {animation:enter .22s ease-out}
 .lookPanel label {display:grid;grid-template-columns:1fr auto;margin-top:10px;font-weight:580}
 .lookPanel output {font-size:13px;font-weight:450;color:var(--muted);font-variant-numeric:tabular-nums}
 .lookPanel input {grid-column:1/-1}
-.lookPanel button:last-child {margin-top:18px}
+.lookPanel>button {margin-top:18px}
 
 @media (max-width:360px) {.transport {gap:18px}}
 @media (prefers-reduced-motion:reduce) {*,*::before,*::after {animation:none!important;transition:none!important}}

@@ -4,14 +4,14 @@ if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = func
   this.append(...nodes);
 };
 // Appearance settings and the light behind the glass. The numbers match the desktop apps.
-const lookDefaults = {auto:true, accent:155, tint:190, colour:50, light:50, glass:50};
+const lookDefaults = {auto:true, mono:false, accent:155, tint:190, colour:50, light:50, glass:50};
 const roomW = 16, roomH = 24, night = [9,14,21];
 const lookLimits = {accent:360, tint:360, colour:100, light:100, glass:100};
 let look = {...lookDefaults}, coverLight = null, lightRun = 0;
 function cleanLook(value) {
   const clean = {...lookDefaults};
   if (!value || typeof value !== 'object') return clean;
-  if (typeof value.auto === 'boolean') clean.auto = value.auto;
+  for (const key of ['auto','mono']) if (typeof value[key] === 'boolean') clean[key] = value[key];
   for (const [key, top] of Object.entries(lookLimits))
     if (Number.isFinite(value[key])) clean[key] = Math.max(0, Math.min(top, Math.round(value[key])));
   return clean;
@@ -52,10 +52,10 @@ function paintRoom() {
   const ink = small.getContext('2d'), image = ink.createImageData(roomW, roomH);
   for (let i = 0; i < roomW * roomH; i++) {
     const rgb = field.subarray(i * 3, i * 3 + 3), grey = (rgb[0] + rgb[1] + rgb[2]) / 3;
-    const colour = [0,1,2].map(c => Math.max(0, grey + vivid * (rgb[c] - grey)));
+    const colour = [0,1,2].map(c => look.mono ? .72 * grey : Math.max(0, grey + vivid * (rgb[c] - grey)));
     // Bright covers are pulled down so white text keeps its contrast.
     const gain = brightness * Math.min(.62, 74 / Math.max(1, ...colour));
-    for (let c = 0; c < 3; c++) image.data[i * 4 + c] = night[c] + colour[c] * gain + .5;
+    for (let c = 0; c < 3; c++) image.data[i * 4 + c] = (look.mono ? 8 : night[c]) + colour[c] * gain + .5;
     image.data[i * 4 + 3] = 255;
   }
   ink.putImageData(image, 0, 0);
@@ -92,16 +92,21 @@ function applyLook() {
   const style = document.documentElement.style;
   style.setProperty('--hue', look.accent);
   style.setProperty('--frost', look.glass / 100);
+  document.documentElement.classList.toggle('mono', look.mono);
   byId('lookAuto').setAttribute('aria-checked', String(look.auto));
+  byId('lookMono').setAttribute('aria-checked', String(look.mono));
   for (const input of document.querySelectorAll('[data-look]')) {
     const key = input.dataset.look;
     input.value = look[key]; fillSlider(input);
+    if (['accent','tint','colour'].includes(key)) { input.disabled = look.mono; input.parentElement.classList.add('unusedInMono'); }
     input.previousElementSibling.textContent = look[key] + (lookLimits[key] > 100 ? '°' : '%');
   }
   paintRoom();
   if (typeof drawEq === 'function' && !byId('playerPage').hidden) drawEq();
 }
 let lookTimer;
+// Colour of the equaliser curve, with room for an alpha.
+function mintInk(alpha) { return 'hsl(' + look.accent + (look.mono ? ' 0% 95% / ' : ' 100% 87% / ') + alpha + ')'; }
 function changeLook(change) {
   look = cleanLook({...look, ...change}); applyLook();
   // Dragging fires many times a second. One write after it is enough.

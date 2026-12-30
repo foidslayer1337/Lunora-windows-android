@@ -453,9 +453,9 @@ function drawEq(){
   ctx.beginPath();ctx.moveTo(0,h/2);ctx.lineTo(w,h/2);ctx.stroke();
   ctx.beginPath();ctx.moveTo(0,y(0));
   for(let i=1;i<6;i++){const mid=(x(i)+x(i-1))/2;ctx.bezierCurveTo(mid,y(i-1),mid,y(i),x(i),y(i));}
-  ctx.strokeStyle='hsl('+look.accent+' 100% 87%)';ctx.lineWidth=3;ctx.stroke();
+  ctx.strokeStyle=mintInk(1);ctx.lineWidth=3;ctx.stroke();
   ctx.lineTo(w,h);ctx.lineTo(0,h);ctx.closePath();
-  const grad=ctx.createLinearGradient(0,0,0,h);grad.addColorStop(0,'hsl('+look.accent+' 100% 87% / .42)');grad.addColorStop(1,'hsl('+look.accent+' 100% 87% / 0)');ctx.fillStyle=grad;ctx.fill();
+  const grad=ctx.createLinearGradient(0,0,0,h);grad.addColorStop(0,mintInk(.42));grad.addColorStop(1,mintInk(0));ctx.fillStyle=grad;ctx.fill();
 }
 function changeBand(i,v){state.values[i]=limit(Math.round(v));state.name='Ręcznie';byId('eqValue').textContent=labels[i]+' · '+state.values[i]+' dB';editEq();}
 labels.forEach((name,i)=>{
@@ -502,7 +502,9 @@ async function refreshStats() {
     if (statsRequest===request) {statsRequest=null;statsTimer=setTimeout(refreshStats,5000);}
   }
 }
-function showPage(id){ if(id!=='playerPage')showCinema(false);tabBar.style.setProperty('--tab',pageTabs.findIndex(t=>t.dataset.page===id)); for(const tab of document.querySelectorAll('[data-page]')){const active=tab.dataset.page===id;byId(tab.dataset.page).hidden=!active;if(active)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');} window.scrollTo(0,0);refreshStats();if(id==='searchPage')scheduleFeed();else stopDiscovery(); }
+// The drop behind the tabs swells while it flows to the next one.
+function flowTab(){tabBar.classList.remove('flow');requestAnimationFrame(()=>tabBar.classList.add('flow'));}
+function showPage(id){ if(id!=='playerPage')showCinema(false);if(byId(id).hidden)flowTab();tabBar.style.setProperty('--tab',pageTabs.findIndex(t=>t.dataset.page===id)); for(const tab of document.querySelectorAll('[data-page]')){const active=tab.dataset.page===id;byId(tab.dataset.page).hidden=!active;if(active)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');} window.scrollTo(0,0);refreshStats();if(id==='searchPage')scheduleFeed();else stopDiscovery(); }
 const tabBar = byId('tabs');
 const pageTabs = Array.from(tabBar.querySelectorAll('[data-page]'));
 function activateTab(tab) {
@@ -862,6 +864,7 @@ audio.addEventListener('loadedmetadata',()=>{if(!nativeToken && audio.currentSrc
 for(const input of document.querySelectorAll('[data-look]'))input.oninput=()=>
   changeLook({[input.dataset.look]:Number(input.value),...(input.dataset.look==='tint'?{auto:false}:{})});
 byId('lookAuto').onclick=()=>changeLook({auto:!look.auto});
+byId('lookMono').onclick=()=>changeLook({mono:!look.mono});
 byId('lookReset').onclick=()=>changeLook(lookDefaults);
 look=cleanLook(readStored('look'));applyLook();
 nativeCommand('restore');
