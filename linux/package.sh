@@ -31,5 +31,5 @@ org.mpris.MediaPlayer2.Lunora=own
 END
 flatpak build-finish --command=lunora "$dir/build"
 flatpak build-export "$dir/repo" "$dir/build" stable
-flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo "$dir/repo" "$bundle" "$id" stable
+flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo "$dir/repo" "$bundle" "$id" stable
 sha256sum "$bundle"

@@ -1,6 +1,6 @@
 # Operates the packaged player through the accessibility tree, the way a screen reader does.
-# Everything it writes goes to its own folder. ASCII only, because Windows PowerShell 5.1 reads this file as ANSI.
-param([Parameter(Mandatory)][string]$App, [switch]$Offline)
+# Everything it writes goes to its own folder. Place is the content of window.json, to choose a monitor. ASCII only, because Windows PowerShell 5.1 reads this file as ANSI.
+param([Parameter(Mandatory)][string]$App, [switch]$Offline, [string]$Place)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $work = Join-Path ([IO.Path]::GetTempPath()) ('lunora-test-' + [guid]::NewGuid())
@@ -33,8 +33,10 @@ function Wait-Until([scriptblock]$condition, [string]$message, [int]$seconds = 1
     throw "$message. Track '$(Get-Name 'MiniTitle')', clock '$(Get-Name 'Clock')', status '$(Get-Name 'Status')'"
 }
 function Get-Pattern([string]$id, $pattern) {
-    Wait-Until { $e = Find-Id $id; $e -and $e.Current.IsEnabled } "No $id to use"
-    (Find-Id $id).GetCurrentPattern($pattern)
+    $script:found = $null
+    # A button that has just been enabled gets its action a moment later.
+    Wait-Until { $e = Find-Id $id; $e -and $e.Current.IsEnabled -and $e.TryGetCurrentPattern($pattern, [ref]$script:found) } "No $id to use"
+    $script:found
 }
 function Invoke-Id([string]$id) { (Get-Pattern $id ([Windows.Automation.InvokePattern]::Pattern)).Invoke() }
 function Switch-Id([string]$id) { (Get-Pattern $id ([Windows.Automation.TogglePattern]::Pattern)).Toggle() }
@@ -64,6 +66,7 @@ $second = New-Tone 'Second' 30
 # The way version 2 wrote it.
 $previous = @{Playlists = @(@{Name = 'Cardio'; Songs = @(@{Name = 'First'; Artist = 'Test'; FilePath = $first}, @{Name = 'Legacy SoundCloud'; Artist = 'Test'; Id = '343609555'})})}
 [IO.File]::WriteAllText($library, ($previous | ConvertTo-Json -Depth 6))
+if ($Place) { [IO.File]::WriteAllText((Join-Path $data 'window.json'), $Place) }
 $env:LUNORA_DATA = $data
 try {
     Start-Lunora $first, $second

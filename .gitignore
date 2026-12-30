@@ -10,3 +10,4 @@ outputs/
 *.aab
 .DS_Store
 /Podpis-Lunora/
+*.flatpak

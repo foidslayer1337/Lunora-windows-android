@@ -51,8 +51,9 @@ impl From<egui_winit::accesskit_winit::Event> for Wake {
 }
 
 struct Running {
-    window: Window,
+    /// Goes before the window it draws on.
     screen: Screen,
+    window: Window,
     input: egui_winit::State,
     app: App,
     inbox: mpsc::Receiver<Job>,
