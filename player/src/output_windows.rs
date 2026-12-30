@@ -121,7 +121,13 @@ const AUDIO: u32 = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
 
 impl SystemDecoder {
     pub fn open(path: &Path) -> Result<Self, String> {
-        SystemDecoder::connect(path).map_err(|_| "Nieobsługiwany format pliku.".into())
+        let unknown = "Nieobsługiwany format pliku.";
+        // Windows N has no Media Foundation. The library loads at the first call, so look for it before.
+        let system = Path::new(&std::env::var_os("SystemRoot").ok_or(unknown)?).join("System32");
+        if !["mfplat.dll", "mfreadwrite.dll"].iter().all(|name| system.join(name).exists()) {
+            return Err(unknown.into());
+        }
+        SystemDecoder::connect(path).map_err(|_| unknown.into())
     }
     fn connect(path: &Path) -> Win<Self> {
         unsafe {

@@ -10,6 +10,12 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
+    // Windows N comes without Media Foundation. Loading it at the first use lets the program start there.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        for argument in ["delayimp.lib", "/DELAYLOAD:mfplat.dll", "/DELAYLOAD:mfreadwrite.dll"] {
+            println!("cargo:rustc-link-arg-bins={argument}");
+        }
+    }
     let out = std::env::var("OUT_DIR").unwrap();
     let body = std::fs::read_to_string("shaders/glass.fx").unwrap();
     let body = (0..5).fold(body, |s, i| s.replace(&format!("G[{i}]"), &format!("G({i})")).replace(&format!("P[{i}]"), &format!("P({i})")));

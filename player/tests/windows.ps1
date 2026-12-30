@@ -39,7 +39,8 @@ function Get-Pattern([string]$id, $pattern) {
     Wait-Until { $e = Find-Id $id; $e -and $e.Current.IsEnabled -and $e.TryGetCurrentPattern($pattern, [ref]$script:found) } "No $id to use"
     $script:found
 }
-function Invoke-Id([string]$id) { (Get-Pattern $id ([Windows.Automation.InvokePattern]::Pattern)).Invoke() }
+# A button switched off between the search and the press refuses it. Nothing happened then, so it is safe to press again.
+function Invoke-Id([string]$id) { Wait-Until { (Get-Pattern $id ([Windows.Automation.InvokePattern]::Pattern)).Invoke(); $true } "Could not press $id" }
 function Switch-Id([string]$id) { (Get-Pattern $id ([Windows.Automation.TogglePattern]::Pattern)).Toggle() }
 function Get-Range([string]$id) { (Get-Pattern $id ([Windows.Automation.RangeValuePattern]::Pattern)).Current.Value }
 function Set-Range([string]$id, [double]$value) { (Get-Pattern $id ([Windows.Automation.RangeValuePattern]::Pattern)).SetValue($value) }
