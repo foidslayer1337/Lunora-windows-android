@@ -6,6 +6,7 @@ bus=org.mpris.MediaPlayer2.Lunora
 work=$(mktemp -d)
 data="$HOME/.var/app/$id/data/lunora"
 if [ -e "$data" ]; then echo "$data already exists, this test would touch it"; exit 1; fi
+trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 pulseaudio --start --exit-idle-time=-1
 pactl load-module module-null-sink sink_name=lunora
@@ -39,7 +40,7 @@ call org.freedesktop.DBus.Properties.Get org.mpris.MediaPlayer2 Identity | grep 
 wait_for PlaybackStatus Playing
 for ext in mp3 flac ogg m4a opus wav; do
   wait_for Metadata "Lunora-$ext"
-  wait_for Position '[1-9][0-9]{5,}'
+  wait_for Position '[5-9][0-9]{5}|[0-9]{7}'
   echo "PASS $ext"
   [ "$ext" = wav ] || call org.mpris.MediaPlayer2.Player.Next >/dev/null
 done
@@ -53,7 +54,8 @@ quit
 kill "$monitor"
 python3 - "$work/monitor.raw" "$data" <<'PY'
 import array, json, pathlib, sys
-samples = array.array('h', pathlib.Path(sys.argv[1]).read_bytes()[:-1] if len(pathlib.Path(sys.argv[1]).read_bytes()) % 2 else pathlib.Path(sys.argv[1]).read_bytes())
+sound = pathlib.Path(sys.argv[1]).read_bytes()
+samples = array.array('h', sound[:len(sound) // 2 * 2])
 assert sum(abs(s) > 200 for s in samples) > 6000, "silence"
 data = pathlib.Path(sys.argv[2])
 lists = json.loads((data / "playlists.json").read_text())["playlists"]

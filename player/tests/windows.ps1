@@ -80,8 +80,10 @@ try {
     $stats = Join-Path $data 'listening.json'
     function Get-Heard { ((Get-Content -Raw $stats | ConvertFrom-Json).PSObject.Properties.Value | Measure-Object -Property Ms -Sum).Sum }
     Invoke-Id 'StatsTab'
+    Wait-Until { (Test-Path $stats) -and (Get-Heard) -ge 6000 } 'No listening time'
+    Start-Sleep 1
     $before = Get-Heard
-    if ($before -lt 6000 -or $before -gt 20000) { throw "Heard $before ms" }
+    if ($before -gt 20000) { throw "Heard $before ms" }
     Set-Range 'Seek' 40
     Wait-Until { (Get-Name 'Clock') -match '^0:1[12] /' } 'Seek failed'
     if ((Get-Heard) -ne $before) { throw 'A seek while paused added listening time' }
@@ -122,7 +124,7 @@ try {
     Invoke-Id 'PlayerTab'
     Invoke-Id 'EqPreset1'
     Wait-Until { $l = Read-Library; $l.Eq -and (Join-Gains $l) -eq '6,4,1,0,-1,0' } 'Bass differs from the phone'
-    Invoke-Id 'EqPreset4'
+    Invoke-Id 'EqPreset7'
     Invoke-Id 'StudioMode'
     Wait-Until { $l = Read-Library; $l.Studio -and $l.StudioGains.Count -eq 10 -and (Join-Gains $l) -eq '3,2,0,-1,0,1' } 'Studio C lost the classic curve'
     Invoke-Id 'ClassicMode'
