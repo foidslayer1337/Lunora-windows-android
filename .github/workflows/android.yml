@@ -114,7 +114,7 @@ jobs:
             cmp "$RUNNER_TEMP/lunora-certificate/Lunora-podpis.sha256" out/Lunora-podpis.sha256 || { echo "Brakuje dotychczasowego podpisu Androida. Publikacja zatrzymana."; exit 1; }
           fi
           if ! gh release view "$tag" > /dev/null 2>&1; then
-            gh release create "$tag" --target "$GITHUB_SHA" --title "Lunora $version · Android" --notes "The For You feed uses genre and sound similarity. Listening stats show time played and your favorite track. Use the USB package to migrate playlists from an older APK. A standalone APK requires a consistent signing certificate." --draft
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Lunora $version · Android" --notes "New Liquid Glass design with colour and glass sliders in Ustawienia and a full screen player. Playlists, equalizer and appearance are now also copied to the app folder and restored if web storage is damaged. Install over your existing version to keep your library. Use the USB package to migrate playlists from an older APK. A standalone APK requires a consistent signing certificate." --draft
           fi
           gh release upload "$tag" out/* --clobber
           gh release edit "$tag" --draft=false

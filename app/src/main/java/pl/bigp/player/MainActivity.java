@@ -15,13 +15,18 @@ public class MainActivity extends Activity {
     private String selectedArtKey;
     private ValueCallback<Uri[]> selection;
     private WebView view;
+    private LibraryCopy libraryCopy;
+    private final java.util.concurrent.ExecutorService copyWorker = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private String insets = "";
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getSharedPreferences("spotify", MODE_PRIVATE).edit().clear().apply();
         WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
+        libraryCopy = new LibraryCopy(new java.io.File(getFilesDir(), "library"));
         view = new WebView(this);
+        view.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         view.getSettings().setJavaScriptEnabled(true);
         view.getSettings().setMediaPlaybackRequiresUserGesture(false);
         view.getSettings().setDomStorageEnabled(true);
@@ -34,6 +39,8 @@ public class MainActivity extends Activity {
                         case "/catalog": case "/related": case "/track-info": case "/legacy-duration":
                             return catalogResponse(uri);
                         case "/waveform": return json(Waveform.read(uri.getQueryParameter("url")).toString());
+                        case "/kept-library": return json(libraryCopy.read());
+                        case "/light": return light(uri);
                         case "/listening-stats": return json(ListeningStats.get(MainActivity.this).snapshot().toString());
                         case "/local-info": return savedLocalInfo(uri.getQueryParameter("uri"));
                     }
@@ -46,6 +53,7 @@ public class MainActivity extends Activity {
                 }
                 return loader.shouldInterceptRequest(uri);
             }
+            @Override public void onPageFinished(WebView v, String url) { sendInsets(); }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
                 Uri target = request.getUrl();
@@ -78,11 +86,80 @@ public class MainActivity extends Activity {
         setupMedia();
         bindService(new Intent(this, PlaybackService.class), connection, BIND_AUTO_CREATE);
         android.widget.FrameLayout content = new android.widget.FrameLayout(this);
-        content.setBackgroundColor(android.graphics.Color.rgb(16, 21, 34));
-        content.setFitsSystemWindows(true);
+        content.setBackgroundColor(android.graphics.Color.rgb(13, 23, 32));
+        if (android.os.Build.VERSION.SDK_INT >= 30) drawBehindBars(content);
+        else content.setFitsSystemWindows(true);
         content.addView(view);
         setContentView(content);
         view.loadUrl("https://appassets.androidplatform.net/assets/index.html");
+    }
+    /** The backdrop runs under the system bars. The page gets their size and keeps its controls clear of them. */
+    @android.annotation.TargetApi(30)
+    private void drawBehindBars(android.view.View content) {
+        getWindow().setDecorFitsSystemWindows(false);
+        getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        getWindow().setNavigationBarContrastEnforced(false);
+        android.view.WindowManager.LayoutParams layout = getWindow().getAttributes();
+        layout.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        getWindow().setAttributes(layout);
+        content.setOnApplyWindowInsetsListener((v, all) -> {
+            android.graphics.Insets bars = all.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+            int keyboard = all.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+            // The page shrinks above the keyboard, so its own bottom margin goes away.
+            v.setPadding(0, 0, 0, keyboard);
+            float density = getResources().getDisplayMetrics().density;
+            insets = String.format(java.util.Locale.ROOT, "{top:%.1f,right:%.1f,bottom:%.1f,left:%.1f}", bars.top / density,
+                bars.right / density, keyboard > 0 ? 0 : bars.bottom / density, bars.left / density);
+            sendInsets();
+            return android.view.WindowInsets.CONSUMED;
+        });
+    }
+    private void sendInsets() {
+        if (!insets.isEmpty()) view.evaluateJavascript("for(const [side,size] of Object.entries(" + insets + "))"
+            + "document.documentElement.style.setProperty('--inset-'+side,size+'px')", null);
+    }
+    @SuppressWarnings("deprecation")
+    private void immersive(boolean on) {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController bars = getWindow().getInsetsController();
+            if (bars == null) return;
+            bars.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            if (on) bars.hide(android.view.WindowInsets.Type.systemBars());
+            else bars.show(android.view.WindowInsets.Type.systemBars());
+        } else getWindow().getDecorView().setSystemUiVisibility(!on ? 0 : android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
+    }
+    private void keepLibrary(org.json.JSONObject data) {
+        long revision = data.optLong("revision");
+        String state = data.optString("state");
+        String day = new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.ROOT).format(new java.util.Date());
+        copyWorker.execute(() -> {
+            try { libraryCopy.save(revision, state, day); }
+            catch (java.io.IOException failure) { android.util.Log.w("LunoraLibrary", "Library copy failed", failure); }
+        });
+    }
+    /** A cover as a few pixels for the backdrop. It shares the decoded picture with the notification. */
+    private WebResourceResponse light(Uri uri) {
+        try {
+            int w = Integer.parseInt(uri.getQueryParameter("w")), h = Integer.parseInt(uri.getQueryParameter("h"));
+            if (w < 1 || h < 1 || w * h > 1024) return json("{}");
+            android.graphics.Bitmap cover = readArt(uri.getQueryParameter("src"));
+            if (cover == null) return json("{}");
+            // Two steps average more of the picture than one.
+            android.graphics.Bitmap half = android.graphics.Bitmap.createScaledBitmap(cover, w * 4, h * 4, true);
+            android.graphics.Bitmap small = android.graphics.Bitmap.createScaledBitmap(half, w, h, true);
+            int[] pixels = new int[w * h];
+            small.getPixels(pixels, 0, w, 0, 0, w, h);
+            if (small != half) small.recycle();
+            if (half != cover) half.recycle();
+            StringBuilder rgb = new StringBuilder("{\"rgb\":[");
+            for (int i = 0; i < pixels.length; i++) {
+                if (i > 0) rgb.append(',');
+                rgb.append(pixels[i] >> 16 & 255).append(',').append(pixels[i] >> 8 & 255).append(',').append(pixels[i] & 255);
+            }
+            return json(rgb.append("]}").toString());
+        } catch (Exception unavailable) { return json("{}"); }
     }
     private WebResourceResponse resolve(String id) {
         try {
@@ -296,6 +373,8 @@ public class MainActivity extends Activity {
                             else stats.stopped(this);
                             return;
                         }
+                        if("keep".equals(data.optString("command"))) { keepLibrary(data); return; }
+                        if("immersive".equals(data.optString("command"))) { immersive(data.optBoolean("on")); return; }
                         if(data.has("command")){
                             if("queue".equals(data.optString("command"))){session.setActive(false);notifications.cancel(19);}
                             if(nativePlayer!=null && "restore".equals(data.optString("command"))) restoreNative();
@@ -393,7 +472,7 @@ public class MainActivity extends Activity {
         notifications.notify(19,note.build());
     }
     @Override public void onBackPressed(){
-        view.evaluateJavascript("typeof backToShelf==='function' && (backToShelf() || backToFeed())", value->{
+        view.evaluateJavascript("typeof goBack==='function' && goBack()", value->{
             if(!"true".equals(value))super.onBackPressed();
         });
     }
@@ -402,8 +481,17 @@ public class MainActivity extends Activity {
         if(nativePlayer!=null)nativePlayer.listener=null;
         unbindService(connection);
         artworkWorker.shutdownNow();
+        // Queued library copies still finish.
+        copyWorker.shutdown();
         if(session!=null){session.release();notifications.cancel(19);}
+        // A detached WebView keeps its renderer memory until it is destroyed.
+        ((android.view.ViewGroup)view.getParent()).removeView(view);
+        view.destroy();
         super.onDestroy();
+    }
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        if(level>=TRIM_MEMORY_UI_HIDDEN)covers.evictAll();
     }
     private WebResourceResponse json(String value) {
         return new WebResourceResponse("application/json", "UTF-8",

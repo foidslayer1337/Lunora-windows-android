@@ -243,4 +243,40 @@ public class PlaybackRegressionTest {
             test.runOnMainSync(activity::finish);
         }
     }
+
+    /** Web storage can be lost or damaged. The app folder must bring the library back. */
+    @Test public void restoresPlaylistsAndAppearanceWhenWebStorageIsDamaged() throws Exception {
+        MainActivity activity=openPlayer();
+        try {
+            waitFor("typeof restoreLibrary==='function' && copiesReady");
+            js("window.savedTestLists=playlists;window.savedLook=look;"
+                +"playlists=[{name:'Ocalona',tracks:[{name:'A',artist:'B',soundcloud:'sc:9',durationMs:60000}]}];persist(false);changeLook({tint:20,auto:false})");
+            waitFor("readStored('look')?.tint===20");
+            // Wait until the app folder holds this state.
+            long end=SystemClock.elapsedRealtime()+10000;
+            LibraryCopy copy=new LibraryCopy(new java.io.File(context.getFilesDir(),"library"));
+            while(!(copy.read().contains("Ocalona") && copy.read().contains("\"tint\":20")) && SystemClock.elapsedRealtime()<end)SystemClock.sleep(100);
+            js("sessionStorage.testLists=JSON.stringify(savedTestLists);sessionStorage.testLook=JSON.stringify(savedLook);"
+                +"localStorage.setItem('playlists','[{\"name\":');localStorage.removeItem('look');localStorage.removeItem('libraryRevision');window.staleDocument=true;location.reload()");
+            waitFor("!window.staleDocument && typeof restoreLibrary==='function' && copiesReady");
+            assertEquals("\"Ocalona\"",js("playlists[0].name"));
+            assertEquals("\"Ocalona\"",js("readStored('playlists')[0].name"));
+            assertEquals("20",js("String(look.tint)").replace("\"",""));
+        } finally {
+            js("playlists=JSON.parse(sessionStorage.testLists||'[]');persist(false);keep('look',JSON.parse(sessionStorage.testLook||'null')||lookDefaults);copyLibrary(true)");
+            SystemClock.sleep(500);
+            test.runOnMainSync(activity::finish);
+        }
+    }
+    @Test public void opensFullScreenPlayerAndLeavesItWithBack() throws Exception {
+        MainActivity activity=openPlayer();
+        try {
+            waitFor("typeof showCinema==='function' && copiesReady");
+            js("showPage('playerPage');byId('cinema').click()");
+            waitFor("document.body.classList.contains('cinema') && getComputedStyle(document.querySelector('footer')).display==='none'");
+            test.runOnMainSync(activity::onBackPressed);
+            waitFor("!document.body.classList.contains('cinema') && !byId('playerPage').hidden");
+            assertFalse(activity.isFinishing());
+        } finally { test.runOnMainSync(activity::finish); }
+    }
 }
