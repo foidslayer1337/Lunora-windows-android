@@ -423,6 +423,12 @@ fn main() {
     if !platform::first(&folder, &files) {
         return;
     }
+    let log = folder.join("crash.txt");
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = std::fs::write(&log, format!("Lunora {} {}\n{info}\n", env!("CARGO_PKG_VERSION"), platform::stamp()));
+        usual(info);
+    }));
     let event_loop = match EventLoop::<Wake>::with_user_event().build() {
         Ok(event_loop) => event_loop,
         Err(e) => return platform::alert(&format!("Nie można otworzyć okna: {e}")),

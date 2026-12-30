@@ -8,10 +8,22 @@ A lightweight music player for iOS, Android, Windows and Linux. Play local files
 | --- | --- | --- |
 | iOS / iPadOS 15+ | [Unsigned IPA](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/ios-v2.2.1/Lunora-iOS-2.2.1-unsigned.ipa) | [Sign and install the app](#ios) using your Apple account. |
 | Android | [APK](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.2.1/Lunora.apk) | Install over your existing version. If the signatures differ, keep the old app and follow the [migration guide](#android). |
-| Windows x64 | [ZIP](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v2.5.0/Lunora-Windows-2.5.0-x64.zip) | Extract the entire folder and run `Lunora.exe`. |
-| Linux x86_64 | [Flatpak](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v2.5.0/Lunora-Linux-2.5.0-x86_64.flatpak) | Open in your software manager or [install from the terminal](#linux). |
+| Windows x64 | [ZIP](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v3.0.0/Lunora-Windows-3.0.0-x64.zip) | Close the older version, extract the ZIP and run `Lunora.exe`. |
+| Linux x86_64 | [Flatpak](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v3.0.0/Lunora-Linux-3.0.0-x86_64.flatpak) | Open in your software manager or [install from the terminal](#linux). |
 
 [All current releases](https://github.com/foidslayer1337/Lunora-windows-android/releases) · The app interface is in Polish.
+
+## Lunora 3 for Windows and Linux
+
+Version 3 is one program written in Rust. It replaces the C# and VLC version for Windows and the Python, GTK and GStreamer version for Linux.
+
+| Windows 11, same computer and playlist | 2.4.2 | 3.0.0 |
+| --- | --- | --- |
+| Memory after start | 156 MB | 73 MB |
+| Memory while streaming | 217 MB | 81 MB |
+| Program | a folder with .NET, VLC and yt-dlp | one 11 MB file |
+
+The window repaints only when something on it changes. While it is minimized or covered, it lets go of pictures and draws nothing.
 
 ## Features
 
@@ -19,7 +31,8 @@ A lightweight music player for iOS, Android, Windows and Linux. Play local files
 - **Playlists** support reordering, shuffle and public Spotify links. Windows and Linux also accept Apple Music, YouTube Music and SoundCloud playlists.
 - **For You** recommends tracks based on your playlists, related recordings, genre, tags, tempo and dynamics when available.
 - **Equalizer** offers six bands from 60 Hz to 15 kHz and custom presets. Windows and Linux also have a ten-band Studio C mode. On Windows and Linux, drag a point or focus the graph and use Left/Right to select a band and Up/Down to adjust it by 1 dB. The first four classic presets match Android. Switch the EQ off to compare without losing your settings.
-- **Liquid Glass** design on Windows, Linux and Android. The current cover lights the backdrop, and the floating player blurs what scrolls below it.
+- **Liquid Glass** design on Windows, Linux and Android. The current cover lights the backdrop. The floating player bends and blurs what scrolls below it. On a computer the edges of the glass follow the light of your pointer.
+- **Black and white mode** turns the whole app, covers included, to shades of gray on a deeper black.
 - **Appearance sliders** in **Ustawienia** set the accent, backdrop hue, saturation, brightness and how clear or frosted the glass is.
 - **Full screen player** shows a large cover with the controls. See [shortcuts](#appearance-and-full-screen).
 - **Listening stats** show your total listening time and your top track by time played on each device.
@@ -28,9 +41,9 @@ Track availability depends on the provider and your region. Changes to the publi
 
 ## Appearance and full screen
 
-Open **Ustawienia → Wygląd**. **Kolor tła z okładki** takes the backdrop from the current cover. Moving **Odcień tła** switches it off and uses your own hue. **Przywróć domyślny wygląd** resets all sliders.
+Open **Ustawienia → Wygląd**. **Tryb czarno-biały** switches colors off. **Kolor tła z okładki** takes the backdrop from the current cover. Moving **Odcień tła** switches it off and uses your own hue. **Przywróć domyślny wygląd** resets all sliders.
 
-| | Windows and Linux | Android 2.3 |
+| | Windows and Linux | Android |
 | --- | --- | --- |
 | Full screen player | **F** or the button in the player | The button by the title in **Odtwarzacz** |
 | Whole app in full screen | **F11** | – |
@@ -45,8 +58,10 @@ Installing a new version keeps your playlists, equalizer presets and settings. T
 | Platform | Library | Daily copies |
 | --- | --- | --- |
 | Windows | `%LOCALAPPDATA%\Lunora\library.json` | `backups` folder next to it |
-| Linux | `~/.var/app/io.github.foidslayer1337.Lunora/data/lunora/library.json` | `backups` folder next to it |
-| Android 2.3 | App data, with a second copy in the app folder | Inside the app folder |
+| Linux | `~/.var/app/io.github.foidslayer1337.Lunora/data/lunora/playlists.json` | `backups` folder next to it |
+| Android | App data, with a second copy in the app folder | Inside the app folder |
+
+On Linux, version 3 reads the `library.json` of version 2 once and leaves that file in place.
 
 Lunora keeps the five newest daily copies. If the library is missing or damaged, it restores the newest readable copy. On Windows and Linux it also keeps the damaged file for you.
 
@@ -54,7 +69,7 @@ On Android, install the new APK over the old one. Android accepts it only if bot
 
 ## Import a playlist on Windows or Linux
 
-Open **Biblioteka** (Windows) or **Playlisty** (Linux), choose **Importuj playlistę**, paste a public link and check the detected service. You can also paste a playlist URL in search and press Enter.
+Open **Biblioteka**, choose **Importuj playlistę**, paste a public link and check the detected service. You can also paste a playlist URL in search and press Enter.
 
 | Source | Link | How Lunora finds the music |
 | --- | --- | --- |
@@ -65,7 +80,7 @@ Open **Biblioteka** (Windows) or **Playlisty** (Linux), choose **Importuj playli
 
 Apple Music, YouTube Music and Spotify supply names for matching against SoundCloud. The recording can differ from the original. Public views can omit private, deleted, local or region-restricted tracks. Private account libraries require a public playlist link. Lunora never asks for a password or downloads a second copy of the audio for import.
 
-Stop a long import with **Zatrzymaj import**. Paste the same link again to resume, or use **Ponów brakujące** on Windows and **Ponów dopasowanie** on Linux. Matching can take several minutes for long lists. The saved playlist is a local copy. Edits at the source do not automatically sync.
+Stop a long import with **Zatrzymaj import**. Paste the same link again to resume, or use **Ponów brakujące**. Matching 100 tracks takes about 15 seconds on a fast connection. The saved playlist is a local copy. Edits at the source do not automatically sync.
 
 ## Desktop audio
 
@@ -83,25 +98,19 @@ The player ignores silence, limits increases to 6 dB and applies the same gain t
 
 ### Studio C on Windows and Linux
 
-On Windows open **Odtwarzacz → Studio C**. On Linux open **Korektor → Studio C**. The first time you select it, **Wzorzec C** loads a calibrated curve with softer highs and more upper bass relative to a strongly boosted bass and treble setting. Adjust any of the ten bands independently, then choose **Zapisz preset** to save your own version.
+Open **Odtwarzacz → Studio C**. The first time you select it, **Wzorzec C** loads a calibrated curve with softer highs and more upper bass relative to a strongly boosted bass and treble setting. Adjust any of the ten bands independently, then choose **Zapisz preset** to save your own version.
 
 - **Wzorzec C** restores the reference curve. **Wyzeruj** or **Płasko** sets all ten bands to zero.
 - **Klasyczny** restores your six-band controls. Each mode remembers its last curve and its own custom presets. Switching modes enables the EQ. The EQ switch bypasses the selected curve without erasing it.
 - Studio C accounts for overlapping filters when setting headroom. The volume slider stays where you left it. Match listening levels when comparing profiles.
 
-The Windows audio tests measure the change in frequency response with generated tones. The Linux tests check the installed Flatpak against those measurements at 136 frequencies each at 44.1 and 48 kHz. They also check stereo channel isolation, EQ bypass, live switching and saved presets.
+The curve sounds the same as in version 2. Tests compare it with measurements of that version at 136 frequencies each at 44.1 and 48 kHz.
 
 ## Discord Rich Presence
 
-Sharing is off by default. When enabled, Lunora sends the track title, artist and playback timing to the local Discord desktop client. This includes music from local files. Pausing playback clears the activity.
+Open **Ustawienia → Discord** and switch on **Pokazuj, czego słucham**. Discord has to run on the same computer. There is no ID to paste and no account to connect.
 
-1. Open the [Discord Developer Portal](https://discord.com/developers/applications), select **New Application** and name it **Lunora**.
-2. Copy the **Application ID** from **General Information**. Keep your tokens and client secret private.
-3. Start Discord on your computer. On Linux, launch Discord before the Lunora Flatpak so the socket is available.
-4. Open [desktop audio settings](#desktop-audio) and paste the ID under **Discord Rich Presence**. Select **Zapisz ID**, then enable **Udostępniaj**.
-5. Play a track and look for **Połączono**. If your activity is hidden, check activity sharing in Discord's privacy settings.
-
-The ID stays in your local settings. Turn off **Udostępniaj** to stop sharing. Clear the field and select **Zapisz ID** to forget the ID.
+Your profile then shows the title, artist, cover and time of the current track. This includes the titles of local files. Pausing clears the activity. Sharing is off until you switch it on. If your activity is hidden, check activity sharing in Discord's privacy settings.
 
 ## iOS
 
@@ -131,12 +140,12 @@ For a one-time migration from an older GitHub build, keep the old app installed.
 
 ## Linux
 
-Run these commands in the directory containing the downloaded bundle. Flatpak and an internet connection are required. The first installation may download the shared GNOME 50 runtime.
+Run these commands in the directory containing the downloaded bundle. Flatpak and an internet connection are required. The first installation may download the shared freedesktop 25.08 runtime.
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-flatpak install --user flathub org.gnome.Platform//50
-flatpak install --user --bundle ./Lunora-Linux-2.5.0-x86_64.flatpak
+flatpak install --user flathub org.freedesktop.Platform//25.08
+flatpak install --user --bundle ./Lunora-Linux-3.0.0-x86_64.flatpak
 flatpak run io.github.foidslayer1337.Lunora
 ```
 
@@ -150,11 +159,15 @@ See [where the library is stored](#your-playlists-after-an-update). Close the pl
 | --- | --- | --- |
 | iOS | [SwiftUI and AVFoundation](ios/) | [ARM64 build and iPhone simulator tests](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/ios.yml) |
 | Android | [Gradle project](app/) | [APK build and emulator tests](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/android.yml) |
-| Windows | [C# and WPF](desktop/) | [Windows build and playback tests](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/windows.yml) |
-| Linux | [Python, C, GTK 4 and GStreamer](linux/) | [Flatpak installation and playback tests](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/linux.yml) |
+| Windows and Linux | [Rust, egui, Direct3D 11 and OpenGL](player/) | [Windows](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/windows.yml) and [Linux](https://github.com/foidslayer1337/Lunora-windows-android/actions/workflows/linux.yml) build and playback tests |
 
-The Windows workflow builds the leveler with MinGW-w64 and the pinned VLC 3.0.24 headers before running .NET. For local builds, check out the matching [VLC source](https://github.com/videolan/vlc/tree/6de05adcbaf2e8b85fe86aad4169393098628119) at `vlc-sdk` and run the native build command in [windows.yml](.github/workflows/windows.yml) from the project root first.
+To build the desktop player, install [Rust](https://rustup.rs) 1.92 or newer and run this in the `player` folder. Windows also needs the Visual Studio C++ build tools.
 
-To build the Linux bundle, run `bash linux/package.sh` from the repository root on x86_64 Linux with Flatpak, curl, SVG support, a C11 compiler, pkg-config and GStreamer audio development headers (gstreamer-audio-1.0). The build bundles the native Studio C filter inside the app. It does not install a system-wide plugin. The script verifies the SHA-256 checksum of [yt-dlp](https://github.com/yt-dlp/yt-dlp), which runs in a separate process during search and stream resolution. Lunora prepares the next stream URL without downloading the entire queue.
+```sh
+cargo test
+cargo build --release
+```
 
-Linux tests use a virtual display and PulseAudio output. iOS tests run a simulator build alongside a separate unsigned device build. The Android workflow runs on an Android 15 emulator. These checks cover playback, playlist storage and recovery, the equalizer, listening statistics and live catalog access.
+`bash linux/package.sh` packs the Linux build as a Flatpak bundle. Set `LUNORA_DATA` to another folder to try a build without touching your library.
+
+One desktop test presses every control in random order. Others operate the packaged app from outside: through the accessibility tree on Windows, and through MPRIS on Linux with a virtual display and recorded sound output. iOS tests run a simulator build alongside a separate unsigned device build. The Android workflow runs on an Android 15 emulator. These checks cover playback, playlist storage and recovery, the equalizer, listening statistics and live catalog access.

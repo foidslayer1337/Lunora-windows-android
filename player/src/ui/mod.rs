@@ -81,3 +81,110 @@ pub fn missing_glyphs(ctx: &Context, fonts: &mut Vec<(&'static [u8], u32, String
 pub fn forget_pictures(ctx: &Context) {
     ctx.data_mut(|d| d.remove::<egui::TextureHandle>(egui::Id::unique("mark")));
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use egui::accesskit::{Action, ActionData, ActionRequest, TreeId};
+    use egui::{Context, Event, Key, Modifiers, PointerButton, RawInput, Rect, pos2, vec2};
+
+    use crate::app::{App, Hub};
+    use crate::library;
+
+    /// Repeatable, so that a failure can be found again.
+    struct Dice(u64);
+    impl Dice {
+        fn roll(&mut self, sides: usize) -> usize {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (self.0 >> 33) as usize % sides
+        }
+    }
+
+    /// Presses everything in random order. A panic in the interface would close the program.
+    fn play_with_it(seed: u64) {
+        unsafe { std::env::set_var("LUNORA_SILENT", "1") };
+        let folder = std::env::temp_dir().join(format!("lunora-ui-{}-{seed}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut opened = library::open(&folder).unwrap();
+        for (n, length) in [0, 1, 40].into_iter().enumerate() {
+            let songs = (0..length).map(|i| library::Song { name: format!("Utwór {i}"), artist: "Kto".into(), file_path: format!("/nie/ma/{n}-{i}.mp3"), duration_ms: i * 1000, ..Default::default() });
+            let missing = vec![library::Missing { key: "yt:a#0".into(), name: "x".into(), ..Default::default() }];
+            opened.library.playlists.push(library::Playlist { name: format!("Lista {n}"), songs: songs.collect(), missing, ..Default::default() });
+        }
+        let (hub, inbox) = Hub::new(|| {});
+        let mut app = App::new(folder.clone(), opened, hub);
+        let ctx = Context::default();
+        super::prepare(&ctx, &[]);
+        ctx.enable_accesskit();
+        let mut dice = Dice(seed);
+        let (mut events, mut time) = (vec![], 0.);
+        let mut size = vec2(1120., 760.);
+        let (mut pressed, mut seen) = (0, std::collections::BTreeSet::new());
+        for _ in 0..2500 {
+            while let Ok(job) = inbox.try_recv() {
+                job(&mut app);
+            }
+            app.tick();
+            time += 0.05;
+            let input = RawInput { screen_rect: Some(Rect::from_min_size(pos2(0., 0.), size)), time: Some(time), focused: true, events: std::mem::take(&mut events), ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| drop(super::draw(&mut app, ui, 1.)));
+            ctx.tessellate(std::mem::take(&mut output.shapes), 1.);
+            output.textures_delta.clear();
+            let nodes = output.platform_output.accesskit_update.map(|u| u.nodes).unwrap_or_default();
+            // Dialogs of the system and the network stay out of this.
+            let avoid = ["FilesNav", "RunSearch", "FeedRefresh", "ConfirmImport", "RetryMissing", "ShareDiscord"];
+            let usable: Vec<_> = nodes.iter().filter(|(_, n)| !n.is_disabled() && !n.author_id().is_some_and(|id| avoid.contains(&id))).collect();
+            let ask = |action, id, data| Event::AccessKitActionRequest(ActionRequest { action, target_tree: TreeId::ROOT, target_node: id, data });
+            match dice.roll(10) {
+                0..=5 => {
+                    let buttons: Vec<_> = usable.iter().filter(|(_, n)| n.supports_action(Action::Click)).collect();
+                    if !buttons.is_empty() {
+                        let (id, node) = buttons[dice.roll(buttons.len())];
+                        seen.extend(node.author_id().map(str::to_owned));
+                        events.push(ask(Action::Click, *id, None));
+                        pressed += 1;
+                    }
+                }
+                6 => {
+                    let sliders: Vec<_> = usable.iter().filter(|(_, n)| n.supports_action(Action::SetValue)).collect();
+                    if !sliders.is_empty() {
+                        events.push(ask(Action::SetValue, sliders[dice.roll(sliders.len())].0, Some(ActionData::NumericValue(dice.roll(130) as f64 - 10.))));
+                    }
+                }
+                7 => {
+                    let keys = [Key::ArrowUp, Key::ArrowDown, Key::ArrowLeft, Key::ArrowRight, Key::Escape, Key::F, Key::F11, Key::Space, Key::Tab, Key::Delete];
+                    let key = keys[dice.roll(keys.len())];
+                    events.extend([true, false].map(|pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE }));
+                }
+                8 => {
+                    let at = pos2(dice.roll(size.x as usize) as f32, dice.roll(size.y as usize) as f32);
+                    let button = [PointerButton::Primary, PointerButton::Secondary][dice.roll(2)];
+                    events.push(Event::PointerMoved(at));
+                    // The search field and the file button do not take part.
+                    if at.y > 190. && !(at.x < 240. && at.y > size.y - 110.) {
+                        events.extend([true, false].map(|pressed| Event::PointerButton { pos: at, button, pressed, modifiers: Modifiers::NONE }));
+                    }
+                }
+                _ => size = [vec2(1120., 760.), vec2(860., 600.), vec2(2560., 1440.), vec2(300., 200.)][dice.roll(4)],
+            }
+        }
+        assert!(pressed > 1000 && seen.len() > 30, "{pressed} presses of {seen:?}");
+        app.close();
+        std::thread::sleep(Duration::from_millis(50));
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn nothing_breaks_in_random_use_1() {
+        play_with_it(1);
+    }
+    #[test]
+    fn nothing_breaks_in_random_use_2() {
+        play_with_it(2);
+    }
+    #[test]
+    fn nothing_breaks_in_random_use_3() {
+        play_with_it(3);
+    }
+}

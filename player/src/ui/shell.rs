@@ -27,7 +27,9 @@ pub fn draw(app: &mut App, ui: &mut Ui, fade_in: f32) -> Frame {
     keys(app, &ctx);
     drop_files(app, &ctx);
 
+    // Tiling window managers may make the window smaller than it asks for. Then its edge is cut off.
     let whole = ui.max_rect();
+    let whole = Rect::from_min_size(whole.min, whole.size().max(vec2(720., 440.)));
     ui.painter().add(Effect::Backdrop.shape(whole));
     let blocked = app.dialog.is_some() || app.menu.is_some();
     if app.cinema {

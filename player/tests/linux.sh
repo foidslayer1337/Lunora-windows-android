@@ -31,7 +31,7 @@ for ext in mp3 flac ogg m4a opus wav; do
 done
 # A library from version 2 has to open in version 3.
 mkdir -p "$data"
-printf '{"playlists":[{"name":"Cardio","songs":[{"name":"First","artist":"Test","file_path":"%s"},{"name":"Stream","artist":"Test","id":"343609555"}]}]}' "$work/1.mp3" > "$data/library.json"
+printf '{"lists":[{"name":"Cardio","songs":[{"id":"file://%s","title":"First","artist":"Test","duration":4},{"id":"343609555","title":"Stream","artist":"Test","duration":0}]}]}' "$work/1.mp3" > "$data/library.json"
 
 parec --device=lunora.monitor --raw --format=s16le --channels=1 --rate=8000 --latency-msec=20 > "$work/monitor.raw" &
 monitor=$!

@@ -447,6 +447,8 @@ fn equaliser(app: &mut App, ui: &mut Ui) {
             }
         }
     });
+    // A click above may have changed it, and the curves differ in length.
+    let studio = app.library.studio;
     ui.add_space(8.);
     note(
         ui,
