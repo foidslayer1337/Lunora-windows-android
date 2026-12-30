@@ -4,14 +4,18 @@ A lightweight music player for iOS, Android, Windows and Linux. Play local files
 
 ## Downloads
 
-| Platform | Download | Installation |
-| --- | --- | --- |
-| iOS / iPadOS 15+ | [Unsigned IPA](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/ios-v2.2.1/Lunora-iOS-2.2.1-unsigned.ipa) | [Sign and install the app](#ios) using your Apple account. |
-| Android | [APK](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.2.1/Lunora.apk) | Install over your existing version. If the signatures differ, keep the old app and follow the [migration guide](#android). |
-| Windows x64 | [ZIP](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v3.0.0/Lunora-Windows-3.0.0-x64.zip) | Close the older version, extract the ZIP and run `Lunora.exe`. |
-| Linux x86_64 | [Flatpak](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v3.0.0/Lunora-Linux-3.0.0-x86_64.flatpak) | Open in your software manager or [install from the terminal](#linux). |
+| Platform | Version | Download | Installation |
+| --- | --- | --- | --- |
+| **Windows** x64 | 3.0.0 | [**Lunora-Windows-3.0.0-x64.zip**](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v3.0.0/Lunora-Windows-3.0.0-x64.zip) | [Extract and run](#windows) |
+| **Linux** x86_64 | 3.0.0 | [**Lunora-Linux-3.0.0-x86_64.flatpak**](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v3.0.0/Lunora-Linux-3.0.0-x86_64.flatpak) | [Open it or use the terminal](#linux) |
+| **Android** | 2.2.1 | [**Lunora.apk**](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.2.1/Lunora.apk) | [Install over your existing version](#android) |
+| **iOS / iPadOS** 15+ | 2.2.1 | [**Lunora-iOS-2.2.1-unsigned.ipa**](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/ios-v2.2.1/Lunora-iOS-2.2.1-unsigned.ipa) | [Sign it with your Apple account](#ios) |
 
-[All current releases](https://github.com/foidslayer1337/Lunora-windows-android/releases) · The app interface is in Polish.
+Updating keeps your playlists. See [where they are stored](#your-playlists-after-an-update).
+
+The new look for Android, with Liquid Glass, black and white mode and the full screen player, is ready in the source as 2.4.0. The download above will change once that version is signed.
+
+[All releases](https://github.com/foidslayer1337/Lunora-windows-android/releases) · The app interface is in Polish.
 
 ## Lunora 3 for Windows and Linux
 
@@ -112,6 +116,16 @@ Open **Ustawienia → Discord** and switch on **Pokazuj, czego słucham**. Disco
 
 Your profile then shows the title, artist, cover and time of the current track. This includes the titles of local files. Pausing clears the activity. Sharing is off until you switch it on. If your activity is hidden, check activity sharing in Discord's privacy settings.
 
+## Windows
+
+1. Close Lunora if an older version is running.
+2. Download the ZIP, right-click it and choose **Extract All**.
+3. Run `Lunora.exe`. There is nothing to install, and you can keep the file in any folder.
+
+The program has no paid code signing certificate, so Windows may show **Windows protected your PC** on the first start. If you downloaded the ZIP from this page, choose **More info → Run anyway**.
+
+Your playlists from version 2 load automatically. You can then delete the old program folder. The library is kept elsewhere.
+
 ## iOS
 
 The GitHub release contains an unsigned ARM64 app for iPhone and iPad. It needs a signature before iOS can run it.
@@ -136,13 +150,16 @@ Swipe the mini player left or right to change tracks. Tap the title to open the 
 
 ## Android
 
+Download `Lunora.apk` on your phone and open it. Android asks once for permission to install apps from your browser. Install it over your existing version. If Android reports a different signature, keep the old app, because removing it deletes its playlists, and use the migration below.
+
 For a one-time migration from an older GitHub build, keep the old app installed. Extract the [USB migration package](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.2.1/Lunora-Android-USB.zip) on Windows and follow the [migration instructions](tools/android-update/Instrukcja.txt). Check your playlists in Lunora Mobile before removing the old app. Future updates only need the APK.
 
 ## Linux
 
-Run these commands in the directory containing the downloaded bundle. Flatpak and an internet connection are required. The first installation may download the shared freedesktop 25.08 runtime.
+Run these commands in any directory. They download the bundle and install it. Flatpak and an internet connection are required. The first installation may download the shared freedesktop 25.08 runtime.
 
 ```sh
+curl -LO https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v3.0.0/Lunora-Linux-3.0.0-x86_64.flatpak
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 flatpak install --user flathub org.freedesktop.Platform//25.08
 flatpak install --user --bundle ./Lunora-Linux-3.0.0-x86_64.flatpak
