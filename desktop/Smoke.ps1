@@ -116,14 +116,30 @@ try {
     Wait-Until { $volume.Current.Value -eq 0 } 'Mute did not silence the player'
     Click-Id 'Mute'
     Wait-Until { $volume.Current.Value -eq $before } 'Unmute did not restore the volume'
-    Click-Id 'PlayerTab'
+    Click-Id 'SettingsTab'
     Wait-Until { Find-Control $root 'LunoraScrollThumb' } 'Missing custom vertical scrollbar'
-    $page=(Find-Control $root 'PlayerPage').GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern)
+    $page=(Find-Control $root 'SettingsPage').GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern)
     $page.SetScrollPercent(-1,100)
     Wait-Until { $page.Current.VerticalScrollPercent -gt 95 } 'Could not scroll to settings'
     $page.SetScrollPercent(-1,0)
     Wait-Until { $page.Current.VerticalScrollPercent -lt 5 } 'Could not return to top'
-    Write-Output 'PASS custom scrollbar and player page scrolling.'
+    Write-Output 'PASS custom scrollbar and settings page scrolling.'
+    if ($fixture) {
+        ((Find-Control $root 'LookTint').GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)).SetValue(20)
+        ((Find-Control $root 'LookGlass').GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)).SetValue(80)
+        Wait-Until { $look=(Get-Content -Raw $library | ConvertFrom-Json).Look; $look.Tint -eq 20 -and $look.Glass -eq 80 -and !$look.Auto } 'Appearance was not saved'
+        Click-Id 'LookReset'
+        Wait-Until { $look=(Get-Content -Raw $library | ConvertFrom-Json).Look; $look.Tint -eq 190 -and $look.Glass -eq 50 -and $look.Auto } 'Appearance was not reset'
+        $copy=@(Get-ChildItem (Join-Path $dataRoot 'backups') -Filter 'library-*.json')
+        if ($copy.Count -ne 1 -or (Get-Content -Raw $copy[0] | ConvertFrom-Json).Playlists[0].Name -ne 'Cardio') { throw 'No backup of the previous library' }
+        Write-Output 'PASS appearance sliders, reset and library backup.'
+    }
+    Click-Id 'Cinema'
+    Wait-Until { (Find-Control $root 'CinemaTitle').Current.Name -eq 'Second' -and !(Find-Control $root 'PlayerTab') } 'Full screen player did not open'
+    Click-Id 'Cinema'
+    Wait-Until { (Find-Control $root 'PlayerTab') -and !(Find-Control $root 'CinemaTitle') } 'Full screen player did not close'
+    Write-Output 'PASS full screen player.'
+    Click-Id 'PlayerTab'
     $eq=Find-Control $root 'EqOn'
     $switch=$eq.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
     $state=$switch.Current.ToggleState
@@ -153,6 +169,7 @@ try {
         Write-Output 'PASS Studio C, independent EQ memory, restore reference and return to classic.'
     }
     Click-Id 'ResetEqButton'
+    Click-Id 'SettingsTab'
     if ($fixture) {
         $level=(Find-Control $root 'NormalizeVolume').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
         if ($level.Current.ToggleState -ne 'On') { throw 'Leveling should default on' }
@@ -259,7 +276,7 @@ try {
                 if (!$feed.Songs.Count -or $feed.Songs.Id -contains '343609555' -or $feed.Songs[0].DurationMs -le 0) {throw 'Invalid recommendations'}
                 Write-Output "PASS $($feed.Songs.Count) personalized recommendations, saved-track exclusion and durations."
             }
-            Click-Id 'PlayerTab'
+            Click-Id 'SettingsTab'
             Wait-Until { (Find-Control $root 'StreamLabel').Current.Name -like 'SoundCloud*' } 'Missing live stream label'
             Write-Output "Selected stream $((Find-Control $root 'StreamLabel').Current.Name)"
             if ($fixture) {

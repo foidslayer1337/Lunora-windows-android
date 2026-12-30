@@ -2,11 +2,13 @@ using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
+using System.Windows.Media.Imaging;
 namespace Lunora;
 
 internal static class Covers
 {
     private const int RemoteLimit = 768 * 1024;
+    private static int added;
     internal static async Task<string?> FileFor(string source, CancellationToken token)
     {
         if (!Uri.TryCreate(source, UriKind.Absolute, out var url) || url.Scheme != "https")
@@ -35,15 +37,35 @@ internal static class Covers
             }
             token.ThrowIfCancellationRequested();
             File.Move(pending, path, true);
-            long total = 0;
-            foreach (var item in new DirectoryInfo(folder).EnumerateFiles("*.img").OrderByDescending(f => f.LastWriteTimeUtc))
-            {
-                total += item.Length;
-                if (total > 8 * 1024 * 1024 && item.FullName != path)
-                    try { item.Delete(); } catch (IOException) { }
-            }
+            // Listing the folder is slow, so tidy up after the first download and then every fiftieth.
+            if (Interlocked.Increment(ref added) % 50 == 1) Trim(folder);
             return path;
         }
         finally { File.Delete(pending); }
+    }
+
+    private static void Trim(string folder)
+    {
+        long total = 0;
+        foreach (var item in new DirectoryInfo(folder).EnumerateFiles("*.img").OrderByDescending(f => f.LastWriteTimeUtc))
+        {
+            total += item.Length;
+            if (total > 24 * 1024 * 1024)
+                try { item.Delete(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>Decode at the size it is shown. The full picture never reaches memory.</summary>
+    internal static BitmapSource Decode(string path, int width)
+    {
+        using var stream = File.OpenRead(path);
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.StreamSource = stream;
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.DecodePixelWidth = width;
+        image.EndInit();
+        image.Freeze();
+        return image;
     }
 }

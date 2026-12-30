@@ -67,7 +67,11 @@ internal sealed class ListeningStats
         if (pending == 0 || SaveFailed) return;
         try
         {
-            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(tracks));
+            using (var file = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(file, tracks);
+                file.Flush(true);
+            }
             File.Move(path + ".tmp", path, true);
             pending = 0;
         }

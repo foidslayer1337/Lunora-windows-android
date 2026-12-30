@@ -11,6 +11,7 @@ public partial class ImportWindow : Window
     {
         InitializeComponent();
         UpdateLink();
+        SourceInitialized+=(_,_)=>Glass.Caption(this,Color.FromRgb(22,48,58));
         Loaded+=(_,_)=>Link.Focus();
     }
 

@@ -7,8 +7,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>Lunora</AssemblyName>
-    <Version>2.4.2</Version>
+    <Version>2.5.0</Version>
     <ApplicationIcon>Lunora.ico</ApplicationIcon>
+    <!-- One quiet window needs no background collector thread and no profiling for hot loops. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+    <SatelliteResourceLanguages>pl;en</SatelliteResourceLanguages>
   </PropertyGroup>
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
     <VlcWindowsX64Enabled>true</VlcWindowsX64Enabled>
@@ -16,9 +20,9 @@
     <VlcWindowsArm64Enabled>false</VlcWindowsArm64Enabled>
   </PropertyGroup>
   <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="6" />
     <Compile Remove="tests/**/*.cs" />
     <InternalsVisibleTo Include="AudioCheck" />
-    <Resource Include="Assets/Studio.jpg" />
     <Content Include="native/liblunoralevel_plugin.dll"
              Link="libvlc/win-x64/plugins/audio_filter/liblunoralevel_plugin.dll"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

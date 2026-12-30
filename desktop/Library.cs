@@ -67,6 +67,15 @@ public sealed class Playlist
     public bool Shuffle { get; set; }
     public List<Song> Songs { get; set; } = [];
     public List<Missing> Missing { get; set; } = [];
+    [JsonIgnore] public string Cover => Songs.FirstOrDefault(s => s.Image.Length > 0)?.Image ?? "";
+    [JsonIgnore] public string Summary
+    {
+        get
+        {
+            long minutes = Songs.Sum(s => s.DurationMs) / 60000;
+            return Songs.Count + " utw." + (minutes == 0 ? "" : minutes < 60 ? $"  ·  {minutes} min" : $"  ·  {minutes/60} h {minutes%60} min");
+        }
+    }
     public override string ToString() => Name;
 }
 public sealed class Library
@@ -86,18 +95,77 @@ public sealed class Library
     public string DiscordId { get; set; } = "";
     public bool DiscordEnabled { get; set; }
     public int Volume { get; set; } = 75;
+    public Look Look { get; set; } = new();
+    /// <summary>Set when the playlists came from a backup copy.</summary>
+    [JsonIgnore] public bool Restored { get; private set; }
     public static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Lunora");
-    private static string Store => Path.Combine(Folder,"library.json");
-    public static Library Open()
+    private string store = "";
+    public static Library Open() => Open(Folder);
+    /// <summary>Read the library, or the newest good copy when the file is damaged or missing.</summary>
+    internal static Library Open(string folder)
     {
-        Directory.CreateDirectory(Folder);
-        return File.Exists(Store) ? JsonSerializer.Deserialize<Library>(File.ReadAllText(Store)) ?? throw new InvalidDataException("Nie można odczytać biblioteki.") : new();
+        string store = Path.Combine(folder, "library.json"), copies = Path.Combine(folder, "backups");
+        Directory.CreateDirectory(folder);
+        Library? library = null;
+        if (File.Exists(store))
+        {
+            try { library = Read(store); }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException)
+            {
+                // Keep the damaged file for a manual rescue. Never write over it.
+                File.Move(store, Path.Combine(folder, $"library-damaged-{DateTime.Now:yyyyMMdd-HHmmssfff}.json"));
+            }
+        }
+        if (library != null)
+        {
+            library.store = store;
+            if (library.Playlists.Count > 0) Protect(store, copies);
+            return library;
+        }
+        foreach (var copy in Copies(copies))
+        {
+            try { library = Read(copy.FullName); }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException or UnauthorizedAccessException) { continue; }
+            library.store = store;
+            library.Restored = true;
+            library.Save();
+            return library;
+        }
+        return new() { store = store };
+    }
+    private static Library Read(string path)
+    {
+        var library = JsonSerializer.Deserialize<Library>(File.ReadAllText(path));
+        if (library?.Playlists == null) throw new InvalidDataException("Nie można odczytać biblioteki.");
+        library.Look ??= new();
+        library.Presets ??= [];
+        library.StudioPresets ??= [];
+        return library;
+    }
+    private static IEnumerable<FileInfo> Copies(string folder) => !Directory.Exists(folder) ? [] :
+        new DirectoryInfo(folder).GetFiles("library-*.json").OrderByDescending(f => f.Name, StringComparer.Ordinal);
+    /// <summary>One copy a day, made before this version of the app gets to change the playlists.</summary>
+    private static void Protect(string store, string folder)
+    {
+        try
+        {
+            Directory.CreateDirectory(folder);
+            string copy = Path.Combine(folder, $"library-{DateTime.Now:yyyyMMdd}.json");
+            if (!File.Exists(copy)) File.Copy(store, copy);
+            foreach (var old in Copies(folder).Skip(5)) old.Delete();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
     public void Save()
     {
-        string temp=Store+".tmp";
-        File.WriteAllText(temp,JsonSerializer.Serialize(this));
-        File.Move(temp,Store,true);
+        string temp = store + ".tmp";
+        using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            JsonSerializer.Serialize(file, this);
+            // Reach the disk before replacing the old file, so a power cut keeps one of the two.
+            file.Flush(true);
+        }
+        File.Move(temp, store, true);
     }
     public static Song Local(string path, bool artwork = true)
     {

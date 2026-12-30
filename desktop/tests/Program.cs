@@ -10,6 +10,8 @@ if (args.Contains("--playlists"))
     await LivePlaylists();
     return;
 }
+LibraryCheck();
+if (args.Contains("--library")) return;
 CheckPlaylistLinks();
 DiscordCheck();
 Core.Initialize();
@@ -256,4 +258,46 @@ static async Task LivePlaylists()
             Console.WriteLine($"Live catalogue matches {Catalog.Provider(key)} {matched}/3");
         }
     }
+}
+
+// Playlists must survive a new version, a damaged file and a lost file.
+static void LibraryCheck()
+{
+    static void Expect(bool ok, string message) { if (!ok) throw new Exception(message); }
+    string folder = Path.Combine(Path.GetTempPath(), "lunora-library-" + Guid.NewGuid());
+    string store = Path.Combine(folder, "library.json"), copies = Path.Combine(folder, "backups");
+    Directory.CreateDirectory(folder);
+    try
+    {
+        // A file written by 2.4.2, before backups and appearance settings existed.
+        File.WriteAllText(store, """{"Playlists":[{"Name":"Stara","Songs":[{"Name":"Zażółć","Artist":"Gęśl","Id":"1","DurationMs":61000}]}],"Volume":30}""");
+        var old = Library.Open(folder);
+        Expect(old.Playlists[0].Songs[0].Name == "Zażółć" && old.Volume == 30 && !old.Restored && old.Look.Auto, "Update lost the library");
+        Expect(Directory.GetFiles(copies).Length == 1, "No copy before the first change");
+        old.Playlists.Add(new() { Name = "Nowa" });
+        old.Look.Tint = 20;
+        old.Save();
+        var again = Library.Open(folder);
+        Expect(string.Join(",", again.Playlists.Select(p => p.Name)) == "Stara,Nowa" && again.Look.Tint == 20, "Save lost data");
+        Expect(Directory.GetFiles(copies).Length == 1, "One copy a day");
+        foreach (var damaged in new[] { "", "{\"Playlists\": [", "[]", "null", "{\"Playlists\": 3}", "{\"Playlists\": null}" })
+        {
+            File.WriteAllText(store, damaged);
+            var back = Library.Open(folder);
+            Expect(back.Restored && back.Playlists[0].Songs[0].Name == "Zażółć", "Not restored from: " + damaged);
+            Expect(Directory.GetFiles(folder, "library-damaged-*.json").Any(f => File.ReadAllText(f) == damaged), "Damaged file was not kept");
+            Expect(!Library.Open(folder).Restored, "Restored twice");
+        }
+        File.Delete(store);
+        // A damaged newest copy falls back to the one before it.
+        File.WriteAllText(Path.Combine(copies, "library-29991231.json"), "{");
+        Expect(Library.Open(folder).Playlists[0].Name == "Stara", "Missing file was not restored");
+        for (int day = 10; day < 20; day++) File.WriteAllText(Path.Combine(copies, $"library-202001{day}.json"), "{}");
+        Library.Open(folder);
+        Expect(Directory.GetFiles(copies).Length == 5, "Old copies pile up");
+        string fresh = Path.Combine(folder, "fresh");
+        Expect(Library.Open(fresh) is { Playlists.Count: 0, Restored: false }, "First start");
+        Console.WriteLine("PASS playlists kept across update, damaged file and missing file.");
+    }
+    finally { Directory.Delete(folder, true); }
 }

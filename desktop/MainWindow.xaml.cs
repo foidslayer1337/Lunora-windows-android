@@ -48,16 +48,24 @@ public partial class MainWindow : Window
         { ["Wzorzec C"]=AudioProfile.Reference(), ["Płasko"]=new double[10] };
     private Dictionary<string,double[]> BuiltIn => library.Studio ? studioDefaults : defaults;
     private static readonly string[] ClassicNames = ["60 Hz","150 Hz","400 Hz","1 kHz","2,4 kHz","15 kHz"];
-    private static readonly Brush EqAccent = new SolidColorBrush(Color.FromRgb(117,244,186));
     private int lastAudibleVolume=75;
     private Point miniStart;
+    private double[] lights = Glass.Field();
+    private readonly DispatcherTimer lookTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(9) };
+    private readonly DispatcherTimer restTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private CancellationTokenSource? posterRun;
+    private WindowState windowed;
+    private bool full, dressing;
+    private Point pointer;
     private readonly Dictionary<string,double[]> defaults=new(){["Płasko"]=[0,0,0,0,0,0],["Bas"]=[6,4,1,0,-1,0],["Wokal"]=[-3,-2,2,4,3,0],["Hip-hop"]=[5,3,-2,1,-1,4],["Pełnia"]=[3,2,0,-1,0,1]};
     public MainWindow(string[] args)
     {
         InitializeComponent(); Icon=(DrawingImage)FindResource("Mark");
-        SourceInitialized += (_,_) => { int dark=1; DwmSetWindowAttribute(new WindowInteropHelper(this).Handle,20,ref dark,sizeof(int)); };
+        SetupGlass();
         discovery = new Discovery(catalog);
         audio=new(catalog,library,Dispatcher);audio.Changed+=Refresh;audio.Message+=s=>Status.Text=s;
+        if (library.Restored) Status.Text = "Przywrócono playlisty z kopii zapasowej.";
         if (library.Gains.Length != 6) library.Gains = new double[6];
         if (library.StudioGains is not {Length:10}) library.StudioGains = AudioProfile.Reference();
         NormalizeVolume.IsChecked = library.Normalize;
@@ -78,7 +86,7 @@ public partial class MainWindow : Window
         Seek.AddHandler(Mouse.LostMouseCaptureEvent, new MouseEventHandler((_,_)=>CommitSeek()), true);
         timer.Tick+=(_,_)=>Tick();Loaded+=(_,_)=>{SetupSystem();Refresh();if(args.Length>0)LoadFiles(args);if(showHome)Go(SearchPage);};
         StateChanged+=(_,_)=>{UpdateTimer();if(StatsPage.IsVisible)ShowStats();};
-        Closing+=(_,_)=>{life.Cancel();durationTimer.Stop();timer.Stop();if(system!=null)system.IsEnabled=false;ready=false;discord.Dispose();audio.Dispose();library.Save();};
+        Closing+=(_,_)=>{life.Cancel();lookTimer.Stop();toastTimer.Stop();restTimer.Stop();durationTimer.Stop();timer.Stop();if(system!=null)system.IsEnabled=false;ready=false;discord.Dispose();audio.Dispose();library.Save();};
     }
     private void Go(FrameworkElement page)
     {
@@ -86,21 +94,179 @@ public partial class MainWindow : Window
         LibraryPage.Visibility=page==LibraryPage?Visibility.Visible:Visibility.Collapsed;
         PlayerPage.Visibility=page==PlayerPage?Visibility.Visible:Visibility.Collapsed;
         StatsPage.Visibility=page==StatsPage?Visibility.Visible:Visibility.Collapsed;
+        SettingsPage.Visibility=page==SettingsPage?Visibility.Visible:Visibility.Collapsed;
         if (page != SearchPage) feedRun?.Cancel();
         if (page != LibraryPage) { durationRun?.Cancel(); durationTimer.Stop(); }
         if (page == StatsPage) ShowStats();
-        else { statCover?.Cancel(); statImage=null; StatArt.Source=null; }
-        foreach(var pair in new[]{(SearchTab,(FrameworkElement)SearchPage),(LibraryTab,(FrameworkElement)LibraryPage),(PlayerTab,(FrameworkElement)PlayerPage),(StatsTab,(FrameworkElement)StatsPage)})
+        else { statCover?.Cancel(); statImage=null; StatArt.Background=null; }
+        foreach(var pair in new[]{(SearchTab,(FrameworkElement)SearchPage),(LibraryTab,(FrameworkElement)LibraryPage),(PlayerTab,(FrameworkElement)PlayerPage),(StatsTab,(FrameworkElement)StatsPage),(SettingsTab,(FrameworkElement)SettingsPage)})
             pair.Item1.Tag=pair.Item2==page?"active":null;
         if(page==PlayerPage)DrawCurve();
         if(page==SearchPage && showHome) Home();
         if(page!=SearchPage && page!=LibraryPage) audio.Preview(null);
     }
-    private void PageClick(object s,RoutedEventArgs e){if(s==LibraryTab){ShowShelf();Go(LibraryPage);}else Go(s==SearchTab?SearchPage:s==StatsTab?StatsPage:PlayerPage);}
+    private void PageClick(object s,RoutedEventArgs e){if(s==LibraryTab){ShowShelf();Go(LibraryPage);}else Go(s==SearchTab?SearchPage:s==StatsTab?StatsPage:s==SettingsTab?SettingsPage:PlayerPage);}
     private async void SearchClick(object s,RoutedEventArgs e)=>await Search();
     private async void QueryKey(object s,KeyEventArgs e){if(e.Key==Key.Enter){e.Handled=true;await Search();}}
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    private void SetupGlass()
+    {
+        ToastLens.Watch(Scene);
+        DockLens.Watch(Scene);
+        Room.SizeChanged += (_,_) => { AlignFade(); if (CinemaPage.IsVisible) SizePoster(); };
+        SourceInitialized += (_,_) => Dress();
+        lookTimer.Tick += (_,_) => { lookTimer.Stop(); library.Save(); };
+        toastTimer.Tick += (_,_) => { toastTimer.Stop(); Toast.Visibility = Visibility.Collapsed; };
+        restTimer.Tick += (_,_) => { restTimer.Stop(); if (CinemaPage.IsVisible && audio.Wanted) ShowDock(false); };
+        // Messages float above the player and leave on their own. Progress stays until it is done.
+        SetBinding(NoteProperty, new System.Windows.Data.Binding("Text") { Source = Status });
+        CancelImport.IsVisibleChanged += (_,_) => ShowToast();
+        ShowLook();
+        Dress();
+    }
+    private static readonly DependencyProperty NoteProperty = DependencyProperty.Register("Note", typeof(string), typeof(MainWindow),
+        new PropertyMetadata("", (window,_) => ((MainWindow)window).ShowToast()));
+    private void ShowToast()
+    {
+        toastTimer.Stop();
+        Toast.Visibility = Status.Text.Length > 0 || import != null ? Visibility.Visible : Visibility.Collapsed;
+        if (Status.Text.Length > 0 && import == null && !Status.Text.EndsWith('…')) toastTimer.Start();
+    }
+    /// <summary>Apply the colour and glass settings.</summary>
+    private void Dress()
+    {
+        var look = library.Look;
+        var backdrop = Glass.Backdrop(look.Auto ? lights : Glass.Field(look.Tint), look);
+        Glass.Paint(Application.Current.Resources, look);
+        Ambient.ImageSource = FadeLight.ImageSource = backdrop;
+        DockLens.Paint(backdrop, look.Glass/100d);
+        ToastLens.Paint(backdrop, look.Glass/100d);
+        var top = new byte[3];
+        backdrop.CopyPixels(new Int32Rect(backdrop.PixelWidth/2,0,1,1), top, 3, 0);
+        Glass.Caption(this, Color.FromRgb(top[0],top[1],top[2]));
+        if (PlayerPage.IsVisible) DrawCurve();
+    }
+    private void AlignFade()
+    {
+        if (Room.ActualWidth < 1 || Fade.ActualWidth < 1) return;
+        FadeLight.Viewbox = Lens.Slice(Fade.TranslatePoint(new Point(), Room), Fade.ActualWidth, Fade.ActualHeight, Room);
+        DockLens.Align();
+        ToastLens.Align();
+    }
+    private void ShowLook()
+    {
+        dressing = true;
+        var look = library.Look;
+        LookAuto.IsChecked = look.Auto;
+        foreach (var (slider, label, value) in new[] { (LookAccent,LookAccentValue,look.Accent), (LookTint,LookTintValue,look.Tint),
+            (LookColour,LookColourValue,look.Colour), (LookLight,LookLightValue,look.Light), (LookGlass,LookGlassValue,look.Glass) })
+        {
+            slider.Value = value;
+            label.Text = slider.Maximum > 100 ? value + "°" : value + "%";
+        }
+        dressing = false;
+    }
+    private void LookSlid(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (dressing || !ready) return;
+        var look = library.Look;
+        int value = (int)Math.Round(e.NewValue);
+        if (sender == LookAccent) look.Accent = value;
+        else if (sender == LookTint) { look.Tint = value; look.Auto = false; }
+        else if (sender == LookColour) look.Colour = value;
+        else if (sender == LookLight) look.Light = value;
+        else look.Glass = value;
+        LookChanged();
+    }
+    private void LookAutoChanged(object sender, RoutedEventArgs e)
+    {
+        if (dressing || !ready) return;
+        library.Look.Auto = LookAuto.IsChecked == true;
+        LookChanged();
+    }
+    private void ResetLook(object sender, RoutedEventArgs e) { library.Look = new(); LookChanged(); }
+    private void LookChanged()
+    {
+        ShowLook();
+        Dress();
+        // Dragging fires many times a second. One write after it is enough.
+        lookTimer.Stop(); lookTimer.Start();
+    }
+
+    private void SetFull(bool on)
+    {
+        if (full == on) return;
+        full = on;
+        if (on)
+        {
+            windowed = WindowState;
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            // A maximized window has to be restored first, or it keeps clear of the taskbar.
+            WindowState = WindowState.Normal;
+            WindowState = WindowState.Maximized;
+        }
+        else
+        {
+            WindowStyle = WindowStyle.SingleBorderWindow;
+            ResizeMode = ResizeMode.CanResize;
+            WindowState = windowed;
+        }
+    }
+    private void CinemaClick(object sender, RoutedEventArgs e) => ShowCinema(CinemaPage.Visibility != Visibility.Visible);
+    /// <summary>Swap the pages for a large cover with the player, or bring them back.</summary>
+    private void ShowCinema(bool on)
+    {
+        SetFull(on);
+        CinemaPage.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        Pages.Visibility = Side.Visibility = Fade.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        DockArea.Margin = on ? new Thickness(24,0,24,28) : new Thickness(240,0,16,14);
+        DockArea.MaxWidth = on ? 820 : 980;
+        ShowDock(true);
+        if (on) { SizePoster(); restTimer.Start(); }
+        LoadPoster();
+    }
+    private void SizePoster()
+    {
+        Poster.Width = Poster.Height = Math.Clamp(Room.ActualHeight*.5, 200, 620);
+    }
+    private void ShowDock(bool on)
+    {
+        restTimer.Stop();
+        DockArea.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        Mouse.OverrideCursor = on ? null : Cursors.None;
+    }
+    private void PointerMoved(object sender, MouseEventArgs e)
+    {
+        // WPF repeats the last position after a layout pass, so only a real move counts.
+        var at = e.GetPosition(this);
+        if (!CinemaPage.IsVisible || (at - pointer).Length < 2) return;
+        pointer = at;
+        ShowDock(true);
+        restTimer.Start();
+    }
+    private async void LoadPoster()
+    {
+        posterRun?.Cancel();
+        PosterArt.Background = null;
+        var song = audio.Current;
+        CinemaTitle.Text = song?.Name ?? "Wybierz utwór";
+        CinemaArtist.Text = song?.Artist ?? "";
+        // The large picture is only kept while it is on screen.
+        if (!CinemaPage.IsVisible || string.IsNullOrEmpty(song?.Image)) return;
+        using var run = CancellationTokenSource.CreateLinkedTokenSource(life.Token);
+        posterRun = run;
+        try
+        {
+            var file = await Covers.FileFor(Catalog.CoverUrl(song.Image,"t500x500"),run.Token);
+            if (file == null) return;
+            var art = await Task.Run(() => Covers.Decode(file,620), run.Token);
+            if (!run.IsCancellationRequested) PosterArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
+        }
+        catch (Exception ex) when (ex is IOException or NotSupportedException or FormatException or OperationCanceledException
+            or System.Net.Http.HttpRequestException or UnauthorizedAccessException or COMException) { }
+        finally { if (posterRun == run) posterRun = null; }
+    }
 
     private void StartLibraryClick(object sender, RoutedEventArgs e)
     {
@@ -272,6 +438,9 @@ public partial class MainWindow : Window
     private void WindowKeys(object s,KeyEventArgs e)
     {
         if(e.Key==Key.F && Keyboard.Modifiers==ModifierKeys.Control){Go(SearchPage);Query.Focus();Query.SelectAll();e.Handled=true;return;}
+        if(e.Key==Key.F11){if(CinemaPage.IsVisible)ShowCinema(false);else SetFull(!full);e.Handled=true;return;}
+        if(e.Key==Key.Escape && full){if(CinemaPage.IsVisible)ShowCinema(false);else SetFull(false);e.Handled=true;return;}
+        if(e.Key==Key.F && Keyboard.Modifiers==ModifierKeys.None && FindParent<TextBox>(e.OriginalSource as DependencyObject)==null){ShowCinema(!CinemaPage.IsVisible);e.Handled=true;return;}
         if(e.Key!=Key.Space || Keyboard.Modifiers!=ModifierKeys.None)return;
         var target=e.OriginalSource as DependencyObject;
         if(FindParent<TextBox>(target)!=null||FindParent<ButtonBase>(target)!=null||FindParent<ComboBox>(target)!=null||FindParent<Slider>(target)!=null)return;
@@ -386,7 +555,7 @@ public partial class MainWindow : Window
     {
         var menu=new ContextMenu{PlacementTarget=anchor,Placement=PlacementMode.Bottom};
         foreach(var p in library.Playlists){var item=new MenuItem{Header=p.Name};item.Click+=(_,_)=>Add(song,p);menu.Items.Add(item);}
-        var create=new MenuItem{Header="＋ Nowa playlista"};create.Click+=(_,_)=>{if(Prompt("Nowa playlista","Nazwa playlisty") is {} n){var p=new Playlist{Name=n};library.Playlists.Add(p);Add(song,p);}};menu.Items.Add(create);
+        var create=new MenuItem{Header="+  Nowa playlista"};create.Click+=(_,_)=>{if(Prompt("Nowa playlista","Nazwa playlisty") is {} n){var p=new Playlist{Name=n};library.Playlists.Add(p);Add(song,p);}};menu.Items.Add(create);
         menu.IsOpen=true;
     }
     private void OpenFiles(object s,RoutedEventArgs e)
@@ -394,9 +563,18 @@ public partial class MainWindow : Window
         var d=new OpenFileDialog{Multiselect=true,Filter="Pliki audio|*.mp3;*.wav;*.flac;*.ogg;*.opus;*.m4a;*.aac;*.wma;*.aiff|Wszystkie pliki|*.*"};
         if(d.ShowDialog(this)==true)LoadFiles(d.FileNames);
     }
-    private void LoadFiles(IEnumerable<string> paths)
+    private async void LoadFiles(IEnumerable<string> paths)
     {
-        try{var songs=paths.Where(File.Exists).Select(p=>Library.Local(p)).ToList();if(songs.Count==0)return;search?.Cancel();ShowResults(songs,"Pliki z komputera");Go(SearchPage);audio.Start(songs,0,null);}
+        try
+        {
+            // Tags and covers come from the disk. A large selection must not freeze the window.
+            if (paths.Count() > 1) Status.Text="Czytam pliki…";
+            var songs=await Task.Run(()=>paths.Where(File.Exists).Select(p=>Library.Local(p)).ToList(),life.Token);
+            Status.Text="";
+            if(songs.Count==0)return;
+            search?.Cancel();ShowResults(songs,"Pliki z komputera");Go(SearchPage);audio.Start(songs,0,null);
+        }
+        catch(OperationCanceledException){}
         catch(Exception ex){Status.Text=ex.Message;}
     }
     private async void ImportClick(object s,RoutedEventArgs e)
@@ -501,9 +679,10 @@ public partial class MainWindow : Window
     }
     private string? Prompt(string title,string hint,string value="")
     {
-        var win=new Window{Owner=this,Title=title,Width=400,Height=176,WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,Foreground=Foreground,Background=Background};
-        var box=new StackPanel{Margin=new Thickness(16)};var input=new TextBox{Text=value,MaxLength=500,Margin=new Thickness(0,5,0,8)};
-        box.Children.Add(new TextBlock{Text=hint});box.Children.Add(input);var ok=new Button{Content="Zatwierdź",IsDefault=true,HorizontalAlignment=HorizontalAlignment.Right};
+        var win=new Window{Owner=this,Title=title,Width=420,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,Foreground=Foreground,FontFamily=FontFamily,FontSize=FontSize,Background=(Brush)FindResource("Night")};
+        win.SourceInitialized+=(_,_)=>Glass.Caption(win,Color.FromRgb(22,48,58));
+        var box=new StackPanel{Margin=new Thickness(24,20,24,22)};var input=new TextBox{Text=value,MaxLength=500,Margin=new Thickness(0,9,0,14)};
+        box.Children.Add(new TextBlock{Text=hint});box.Children.Add(input);var ok=new Button{Content="Zatwierdź",IsDefault=true,Style=(Style)FindResource("Primary"),HorizontalAlignment=HorizontalAlignment.Right};
         ok.Click+=(_,_)=>{if(!string.IsNullOrWhiteSpace(input.Text))win.DialogResult=true;};box.Children.Add(ok);win.Content=box;win.Loaded+=(_,_)=>{input.Focus();input.SelectAll();};win.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape)win.Close();};
         return win.ShowDialog()==true?input.Text.Trim():null;
     }
@@ -532,6 +711,7 @@ public partial class MainWindow : Window
         }
         var image=song==null?null:Catalog.CoverUrl(song.Image);
         if(artKey!=image){artKey=image;LoadArt(image);}
+        if(CinemaPage.IsVisible && (CinemaTitle.Text!=MiniTitle.Text || CinemaArtist.Text!=MiniArtist.Text))LoadPoster();
         Tick();UpdateTimer();
     }
     private void UpdateTimer(){if(ready && audio.Playing && (WindowState!=WindowState.Minimized || library.DiscordEnabled))timer.Start();else timer.Stop();}
@@ -558,7 +738,7 @@ public partial class MainWindow : Window
     private async void LoadStatArt(string? source)
     {
         statCover?.Cancel();
-        StatArt.Source = null;
+        StatArt.Background = null;
         if (string.IsNullOrWhiteSpace(source)) return;
         using var run = CancellationTokenSource.CreateLinkedTokenSource(life.Token);
         statCover = run;
@@ -566,31 +746,27 @@ public partial class MainWindow : Window
         {
             var file = await Covers.FileFor(Catalog.CoverUrl(source),run.Token);
             if (file == null || run.IsCancellationRequested) return;
-            var art = await Task.Run(() => ReadBitmap(file), run.Token);
-            if (!run.IsCancellationRequested) StatArt.Source = art;
+            var art = await Task.Run(() => Covers.Decode(file,190), run.Token);
+            if (!run.IsCancellationRequested) StatArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
         }
         catch (Exception ex) when (ex is IOException or NotSupportedException or FormatException or OperationCanceledException
             or System.Net.Http.HttpRequestException or UnauthorizedAccessException) { }
         finally { if (statCover == run) statCover=null; }
     }
-    private static BitmapImage ReadBitmap(string path)
-    {
-        using var stream=File.OpenRead(path);
-        var img=new BitmapImage();img.BeginInit();img.StreamSource=stream;img.CacheOption=BitmapCacheOption.OnLoad;
-        img.DecodePixelWidth=176;img.EndInit();img.Freeze();return img;
-    }
     private async void LoadArt(string? source)
     {
-        cover?.Cancel();Artwork.Source=MiniArt.Source=null;
-        if(string.IsNullOrEmpty(source))return;
+        cover?.Cancel();Artwork.Background=MiniArt.Background=null;
+        if(string.IsNullOrEmpty(source)){lights=Glass.Field();Dress();return;}
         using var run=CancellationTokenSource.CreateLinkedTokenSource(life.Token);
         cover=run;
         try{
             var path=await Covers.FileFor(source,run.Token);
             if(path==null||run.IsCancellationRequested)return;
-            var bitmap=await Task.Run(()=>ReadBitmap(path),run.Token);
+            var (bitmap,field)=await Task.Run(()=>(Covers.Decode(path,190),Glass.Field(path)),run.Token);
             run.Token.ThrowIfCancellationRequested();
-            Artwork.Source=MiniArt.Source=bitmap;
+            Artwork.Background=MiniArt.Background=new ImageBrush(bitmap){Stretch=Stretch.UniformToFill};
+            // The cover lights the room behind the glass.
+            lights=field;Dress();
             if(system!=null){
                 var file=await Windows.Storage.StorageFile.GetFileFromPathAsync(path);
                 if(run.IsCancellationRequested)return;
@@ -668,7 +844,9 @@ public partial class MainWindow : Window
     private void Previous(object s,RoutedEventArgs e)=>audio.Skip(-1);
     private void TogglePlay(object s,RoutedEventArgs e)=>audio.Toggle();
     private void MiniDown(object s,MouseButtonEventArgs e){miniStart=e.GetPosition(Mini);Mini.CaptureMouse();}
-    private void MiniUp(object s,MouseButtonEventArgs e){if(!Mini.IsMouseCaptured)return;var dx=e.GetPosition(Mini).X-miniStart.X;Mini.ReleaseMouseCapture();if(Math.Abs(dx)>40)audio.Skip(dx<0?1:-1);else Go(PlayerPage);}
+    private void MiniUp(object s,MouseButtonEventArgs e){if(!Mini.IsMouseCaptured)return;var dx=e.GetPosition(Mini).X-miniStart.X;Mini.ReleaseMouseCapture();if(Math.Abs(dx)>40)audio.Skip(dx<0?1:-1);else OpenPlayer();}
+    private void ArtClick(object s,MouseButtonEventArgs e)=>OpenPlayer();
+    private void OpenPlayer(){if(CinemaPage.IsVisible)ShowCinema(false);Go(PlayerPage);}
     private void ToggleMute(object s,RoutedEventArgs e)=>Volume.Value=library.Volume>0?0:lastAudibleVolume;
     private void VolumeChanged(object s,RoutedPropertyChangedEventArgs<double> e)
     {
@@ -700,7 +878,10 @@ public partial class MainWindow : Window
                     case SystemMediaTransportControlsButton.Play:audio.SetPlaying(true);break;case SystemMediaTransportControlsButton.Pause:audio.SetPlaying(false);break;}
             });
             system.PlaybackPositionChangeRequested+=(_,e)=>Dispatcher.InvokeAsync(()=>{if(ready)audio.Seek((long)e.RequestedPlaybackPosition.TotalMilliseconds);});
-        }catch(System.Runtime.InteropServices.COMException){system=null;}
+        }catch(Exception){
+            // Windows without the media features has no system controls. The player works without them.
+            system=null;
+        }
     }
     private void EqChanged(object s,RoutedEventArgs e)
     {
@@ -798,7 +979,7 @@ public partial class MainWindow : Window
         EqCanvas.IsEnabled = library.Eq;
         MarkPreset();
         if(EqCanvas.ActualWidth<30)return;
-        EqCanvas.Children.Clear();var ink=EqAccent;double h=EqCanvas.ActualHeight;
+        EqCanvas.Children.Clear();var ink=(Brush)FindResource("Mint");double h=EqCanvas.ActualHeight;
         var grid=(Brush)FindResource("Line");
         EqCanvas.Children.Add(new Line{X1=0,X2=EqCanvas.ActualWidth,Y1=h/2,Y2=h/2,Stroke=grid});
         for(int i=0;i<BandNames.Length;i++){var pt=BandPoint(i);EqCanvas.Children.Add(new Line{X1=pt.X,X2=pt.X,Y1=6,Y2=h-6,Stroke=grid,StrokeThickness=1});}

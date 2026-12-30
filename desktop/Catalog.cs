@@ -14,12 +14,12 @@ public sealed partial class Catalog
     private readonly SemaphoreSlim slots=new(2);
     private static string Text(JsonElement node,string key) =>
         node.TryGetProperty(key,out var v) && v.ValueKind==JsonValueKind.String ? v.GetString()! : "";
-    internal static string CoverUrl(string value)
+    internal static string CoverUrl(string value, string size = "t300x300")
     {
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != "https"
             || !uri.Host.EndsWith(".sndcdn.com", StringComparison.OrdinalIgnoreCase)) return value;
         var path = Regex.Replace(uri.AbsolutePath, @"-(original|t\d+x\d+|large|crop)\.(png|jpe?g)$",
-            "-t300x300.jpg", RegexOptions.IgnoreCase);
+            "-" + size + ".jpg", RegexOptions.IgnoreCase);
         return new UriBuilder(uri) { Path = path }.Uri.AbsoluteUri;
     }
     private static string Image(JsonElement node)
