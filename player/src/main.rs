@@ -22,16 +22,16 @@ mod stream;
 mod ui;
 mod work;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use egui::ViewportId;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
-use winit::window::{Fullscreen, Icon, Window, WindowId};
+use winit::window::{Fullscreen, Icon, Window, WindowAttributes, WindowId};
 
 use app::{App, Hub, Job};
 use gpu::{Screen, Shown};
@@ -66,6 +66,7 @@ struct Running {
     resting: bool,
     pointer: bool,
     shown: bool,
+    place: Option<Place>,
 }
 
 struct Lunora {
@@ -92,6 +93,8 @@ impl Lunora {
             let attributes = WindowAttributesExtX11::with_name(attributes, "io.github.foidslayer1337.Lunora", "lunora");
             WindowAttributesExtWayland::with_name(attributes, "io.github.foidslayer1337.Lunora", "lunora")
         };
+        let place = Place::read(&folder);
+        let attributes = place.filter(|p| p.on_a_screen(event_loop)).map_or(attributes.clone(), |p| p.apply(attributes));
         let (window, screen) = Screen::new(event_loop, attributes)?;
         let ctx = egui::Context::default();
         ui::prepare(&ctx, &[]);
@@ -106,7 +109,51 @@ impl Lunora {
         app.load_files(std::mem::take(&mut self.files));
         app.tick();
         let now = Instant::now();
-        Ok(Running { window, screen, input, app, inbox, fonts: vec![], frame: Some(now), tick: now, lit: now - Duration::from_secs(9), hidden: None, resting: false, pointer: true, shown: false })
+        Ok(Running { window, screen, input, app, inbox, fonts: vec![], frame: Some(now), tick: now, lit: now - Duration::from_secs(9), hidden: None, resting: false, pointer: true, shown: false, place })
+    }
+}
+
+/// Where the window was when the program closed.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy)]
+struct Place {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    maximized: bool,
+}
+
+impl Place {
+    fn read(folder: &Path) -> Option<Place> {
+        serde_json::from_slice(&std::fs::read(folder.join("window.json")).ok()?).ok()
+    }
+
+    /// The monitor may be gone since then. Enough of the title bar has to be within reach.
+    fn on_a_screen(&self, event_loop: &ActiveEventLoop) -> bool {
+        let (x, y) = (self.x + self.width as i32 / 2, self.y + 20);
+        event_loop.available_monitors().any(|m| {
+            let (at, size) = (m.position(), m.size());
+            (at.x..at.x + size.width as i32).contains(&x) && (at.y..at.y + size.height as i32).contains(&y)
+        })
+    }
+
+    fn apply(self, attributes: WindowAttributes) -> WindowAttributes {
+        let size = PhysicalSize::new(self.width.clamp(400, 8000), self.height.clamp(300, 8000));
+        attributes.with_position(PhysicalPosition::new(self.x, self.y)).with_inner_size(size).with_maximized(self.maximized)
+    }
+
+    fn write(window: &Window, normal: Option<Place>, folder: &Path) {
+        let place = if window.is_maximized() || window.fullscreen().is_some() { normal.map(|n| Place { maximized: window.is_maximized(), ..n }) } else { Place::of(window).or(normal) };
+        if let Some(data) = place.and_then(|p| serde_json::to_vec(&p).ok()) {
+            let _ = std::fs::write(folder.join("window.json"), data);
+        }
+    }
+
+    /// Wayland does not say where a window is.
+    fn of(window: &Window) -> Option<Place> {
+        let (at, size) = (window.outer_position().ok()?, window.inner_size());
+        let usual = window.fullscreen().is_none() && !window.is_maximized() && window.is_minimized() != Some(true) && size.width > 0;
+        usual.then_some(Place { x: at.x, y: at.y, width: size.width, height: size.height, maximized: false })
     }
 }
 
@@ -201,7 +248,6 @@ impl Running {
             // The first thing anyone sees is a finished picture.
             self.shown = true;
             self.window.set_visible(true);
-            self.window.focus_window();
         }
         let mut wait = output.viewport_output.get(&ViewportId::ROOT).map_or(Duration::MAX, |v| v.repaint_delay);
         match shown {
@@ -328,6 +374,8 @@ impl ApplicationHandler<Wake> for Lunora {
                 running.screen.resize([size.width, size.height]);
             }
             WindowEvent::Occluded(hidden) => running.see(!hidden),
+            // Also sent before a maximised or full screen size is reported, so ask the window.
+            WindowEvent::Moved(_) => running.place = Place::of(&running.window).or(running.place),
             WindowEvent::Focused(true) => running.take_files(),
             _ => {}
         }
@@ -351,6 +399,7 @@ impl ApplicationHandler<Wake> for Lunora {
 
     fn exiting(&mut self, _: &ActiveEventLoop) {
         if let Some(mut running) = self.running.take() {
+            Place::write(&running.window, running.place, &running.app.folder);
             running.window.set_visible(false);
             // Waits for the last write to the disk.
             running.app.close();
