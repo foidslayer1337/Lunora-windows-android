@@ -44,6 +44,7 @@ function Get-Range([string]$id) { (Get-Pattern $id ([Windows.Automation.RangeVal
 function Set-Range([string]$id, [double]$value) { (Get-Pattern $id ([Windows.Automation.RangeValuePattern]::Pattern)).SetValue($value) }
 function Set-Text([string]$id, [string]$value) { (Get-Pattern $id ([Windows.Automation.ValuePattern]::Pattern)).SetValue($value) }
 function Read-Library { Get-Content -Raw -Encoding UTF8 $library | ConvertFrom-Json }
+function Join-Gains($library) { ($library.Gains | ForEach-Object { [double]$_ }) -join ',' }
 function Start-Lunora([string[]]$files) {
     $list = ($files | ForEach-Object { '"' + $_ + '"' }) -join ' '
     $script:process = if ($list) { Start-Process $App -ArgumentList $list -PassThru } else { Start-Process $App -PassThru }
@@ -120,13 +121,13 @@ try {
 
     Invoke-Id 'PlayerTab'
     Invoke-Id 'EqPreset1'
-    Wait-Until { $l = Read-Library; $l.Eq -and ($l.Gains -join ',') -eq '6,4,1,0,-1,0' } 'Bass differs from the phone'
+    Wait-Until { $l = Read-Library; $l.Eq -and (Join-Gains $l) -eq '6,4,1,0,-1,0' } 'Bass differs from the phone'
     Invoke-Id 'EqPreset4'
     Invoke-Id 'StudioMode'
-    Wait-Until { $l = Read-Library; $l.Studio -and $l.StudioGains.Count -eq 10 -and ($l.Gains -join ',') -eq '3,2,0,-1,0,1' } 'Studio C lost the classic curve'
+    Wait-Until { $l = Read-Library; $l.Studio -and $l.StudioGains.Count -eq 10 -and (Join-Gains $l) -eq '3,2,0,-1,0,1' } 'Studio C lost the classic curve'
     Invoke-Id 'ClassicMode'
     Invoke-Id 'ResetEqButton'
-    Wait-Until { ((Read-Library).Gains -join ',') -eq '0,0,0,0,0,0' } 'The curve was not cleared'
+    Wait-Until { (Join-Gains (Read-Library)) -eq '0,0,0,0,0,0' } 'The curve was not cleared'
     Write-Output 'PASS equalizer'
 
     Invoke-Id 'LibraryTab'
