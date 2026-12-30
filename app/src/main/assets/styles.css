@@ -23,7 +23,7 @@
 body {margin:0;min-height:100vh}
 /* One tiny canvas stretched over the screen. It never repaints while the page scrolls. */
 #room {position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100%;z-index:-1;pointer-events:none}
-header,main {max-width:680px;margin:auto;padding-inline:calc(clamp(16px,4.5vw,28px) + var(--inset-left)) calc(clamp(16px,4.5vw,28px) + var(--inset-right))}
+header,main {max-width:680px;margin:auto;padding-left:calc(clamp(16px,4.5vw,28px) + var(--inset-left));padding-right:calc(clamp(16px,4.5vw,28px) + var(--inset-right))}
 header {position:relative;z-index:2;display:flex;align-items:center;gap:10px;min-height:66px;padding-top:calc(6px + var(--inset-top));font-size:19px;font-weight:720;letter-spacing:-.02em}
 .brandMark {display:block;width:32px;height:32px;border-radius:10px;background:transparent}
 main {padding-bottom:calc(186px + var(--inset-bottom))}
@@ -40,14 +40,14 @@ button:active:not(:disabled),.local:active {transform:scale(.965);background-col
 button:disabled {opacity:.4;cursor:default}
 .primary,.searchbox button,#bigPlay,#importForm button {background:var(--primary);color:#0b1c20;border-color:#ffffff80;box-shadow:inset 0 1px 1px #fff}
 :focus-visible {outline:2px solid var(--mint);outline-offset:2px}
-input:not([type=range],[type=file]) {min-width:0;width:100%;padding:11px 15px;border:1px solid var(--edge);border-radius:22px;background:#0003;color:var(--ink)}
+input:not([type=range]):not([type=file]) {min-width:0;width:100%;padding:11px 15px;border:1px solid var(--edge);border-radius:22px;background:#0003;color:var(--ink)}
 input::placeholder {color:var(--muted);opacity:1}
 /* Cards lie on the still backdrop, so they need no blur of their own. Only the player and sheets, which cover moving content, blur it. */
 .glass,#misses {border:1px solid var(--edge);border-radius:26px;background:var(--glass);box-shadow:var(--rim)}
 footer,dialog {border:1px solid #ffffff52;background:var(--glass),rgb(9 14 21/calc(.2 + .6*var(--frost)));box-shadow:var(--rim),0 10px 30px #04080f73;backdrop-filter:saturate(160%) blur(calc(4px + 32px*var(--frost)))}
 .searchbox {display:flex;align-items:center;gap:4px;padding:4px 4px 4px 16px;margin:0 0 16px;border-radius:99px}
 .searchbox .icon {width:19px;color:var(--muted)}
-.searchbox input[type=search] {border:0;background:transparent;padding-inline:10px}
+.searchbox input[type=search] {border:0;background:transparent;padding-left:10px;padding-right:10px}
 .searchbox button {min-height:42px}
 #shelf .local {position:relative;display:inline-flex;align-items:center;overflow:hidden}
 .local input {position:absolute;top:0;right:0;bottom:0;left:0;width:100%;opacity:0;cursor:pointer}
@@ -55,7 +55,7 @@ footer,dialog {border:1px solid #ffffff52;background:var(--glass),rgb(9 14 21/ca
 #libraryCards {display:grid;grid-template-columns:repeat(auto-fill,minmax(142px,1fr));gap:18px 14px;margin-top:20px}
 .playlistCard {display:block;min-width:0;padding:0;border:0;border-radius:22px;background:none;box-shadow:none;text-align:left;content-visibility:auto;contain-intrinsic-size:auto 160px auto 212px}
 .playlistCard img {display:block;width:100%;height:auto;aspect-ratio:1;border-radius:22px;border:1px solid var(--edge)}
-.playlistCard strong,.playlistCard small {margin-inline:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.playlistCard strong,.playlistCard small {margin-left:4px;margin-right:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .playlistCard strong {margin-top:9px;font-weight:640}
 img {width:48px;height:48px;flex:none;border-radius:12px;object-fit:cover;background:#ffffff14}
 small,strong {display:block}
@@ -97,9 +97,9 @@ progress {display:block;width:100%;height:8px;margin:12px 0;accent-color:var(--m
 #artist {margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .round,.orb {display:grid;place-items:center;flex:none;width:48px;height:48px;padding:0;border-radius:50%}
 .timeline {display:grid}
-input[type=range] {appearance:none;width:100%;height:32px;margin:0;background:transparent;cursor:pointer}
+input[type=range] {-webkit-appearance:none;appearance:none;width:100%;height:32px;margin:0;background:transparent;cursor:pointer}
 input[type=range]::-webkit-slider-runnable-track {height:6px;border-radius:6px;background:linear-gradient(90deg,var(--mint) var(--fill,0%),#ffffff33 var(--fill,0%))}
-input[type=range]::-webkit-slider-thumb {appearance:none;width:18px;height:18px;margin-top:-6px;border-radius:50%;background:#fff;box-shadow:0 1px 6px #0007}
+input[type=range]::-webkit-slider-thumb {-webkit-appearance:none;appearance:none;width:18px;height:18px;margin-top:-6px;border-radius:50%;background:#fff;box-shadow:0 1px 6px #0007}
 input.hue::-webkit-slider-runnable-track {height:12px;border-radius:12px;box-shadow:inset 0 0 0 1px #ffffff40;background:linear-gradient(90deg,#f77,#ff7,#7f7,#7ff,#77f,#f7f,#f77)}
 input.hue::-webkit-slider-thumb {width:22px;height:22px;margin-top:-5px}
 #clock,#islandTime {font-size:12px;font-variant-numeric:tabular-nums}
@@ -111,7 +111,7 @@ input.hue::-webkit-slider-thumb {width:22px;height:22px;margin-top:-5px}
 .eqHead h2 {margin:0}
 .switch {position:relative;width:52px;flex:none;padding:0;border:0;background:transparent;box-shadow:none}
 .switch::before,.switch::after {content:"";position:absolute;top:50%;border-radius:99px;transform:translateY(-50%);transition:transform .22s,background .22s}
-.switch::before {inset-inline:0;height:30px;background:#ffffff24;box-shadow:inset 0 0 0 1px var(--edge)}
+.switch::before {right:0;left:0;height:30px;background:#ffffff24;box-shadow:inset 0 0 0 1px var(--edge)}
 .switch::after {left:4px;width:22px;height:22px;background:white;box-shadow:0 2px 5px #0004}
 .switch[aria-checked=true]::before {background:var(--accent)}
 .switch[aria-checked=true]::after {transform:translate(22px,-50%)}
@@ -158,7 +158,7 @@ footer.refracting {backdrop-filter:url("#dock-lens") saturate(160%) blur(calc(2p
 .mini {display:flex;align-items:center;gap:4px;padding:1px 1px 5px 3px;touch-action:pan-y;user-select:none;overflow:hidden}
 .mini button {background:transparent;box-shadow:none;border:0}
 #miniArt {width:42px;height:42px;border-radius:13px}
-#now {flex:1;min-width:0;padding-inline:10px;text-align:left;transition:transform .17s ease-out}
+#now {flex:1;min-width:0;padding-left:10px;padding-right:10px;text-align:left;transition:transform .17s ease-out}
 #now strong,#now small {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #now small {font-size:12px;font-weight:450}
 #toggle {display:grid;place-items:center;width:46px;height:46px;padding:0}

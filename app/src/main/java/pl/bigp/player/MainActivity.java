@@ -54,6 +54,7 @@ public class MainActivity extends Activity {
                 }
                 return loader.shouldInterceptRequest(uri);
             }
+            @Override public void onPageCommitVisible(WebView v, String url) { sendInsets(); }
             @Override public void onPageFinished(WebView v, String url) { sendInsets(); }
             @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
                 // Android may stop the page's process to free memory. Open the page again instead of closing
