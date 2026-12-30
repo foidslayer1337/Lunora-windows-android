@@ -58,8 +58,8 @@ sound = pathlib.Path(sys.argv[1]).read_bytes()
 samples = array.array('h', sound[:len(sound) // 2 * 2])
 assert sum(abs(s) > 200 for s in samples) > 6000, "silence"
 data = pathlib.Path(sys.argv[2])
-lists = json.loads((data / "playlists.json").read_text())["playlists"]
-assert [(l["name"], [s["name"] for s in l["songs"]]) for l in lists] == [("Cardio", ["First", "Stream"])], lists
+lists = json.loads((data / "playlists.json").read_text())["Playlists"]
+assert [(l["Name"], [s["Name"] for s in l["Songs"]]) for l in lists] == [("Cardio", ["First", "Stream"])], lists
 print("PASS sound output, playlist of version 2")
 PY
 

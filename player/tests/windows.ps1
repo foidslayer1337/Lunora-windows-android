@@ -24,12 +24,13 @@ function New-Tone([string]$name, [int]$seconds) {
 }
 function Find-Id([string]$id) {
     $match = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
-    $script:root.FindFirst([Windows.Automation.TreeScope]::Descendants, $match)
+    # The tree may change under the search. Every caller looks again.
+    try { $script:root.FindFirst([Windows.Automation.TreeScope]::Descendants, $match) } catch { $null }
 }
 function Get-Name([string]$id) { $e = Find-Id $id; if ($e) { $e.Current.Name } }
 function Wait-Until([scriptblock]$condition, [string]$message, [int]$seconds = 15) {
     $end = (Get-Date).AddSeconds($seconds)
-    do { try { if (& $condition) { return } } catch [Windows.Automation.ElementNotAvailableException] {}; Start-Sleep -Milliseconds 120 } while ((Get-Date) -lt $end)
+    do { try { if (& $condition) { return } } catch {}; Start-Sleep -Milliseconds 120 } while ((Get-Date) -lt $end)
     throw "$message. Track '$(Get-Name 'MiniTitle')', clock '$(Get-Name 'Clock')', status '$(Get-Name 'Status')'"
 }
 function Get-Pattern([string]$id, $pattern) {
