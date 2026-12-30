@@ -18,8 +18,19 @@ PRESETS = {"Płasko": [0]*6, "Bas": [6,4,1,0,-1,0], "Wokal": [-3,-2,2,4,3,0],
 def save(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    with tmp.open("w", encoding="utf-8") as file:
+        file.write(json.dumps(data, ensure_ascii=False))
+        # Reach the disk before replacing the old file, so a power cut keeps one of the two.
+        file.flush()
+        os.fsync(file.fileno())
     tmp.replace(path)
+
+
+def read(path):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("lists", []), list):
+        raise ValueError("To nie jest biblioteka Lunory.")
+    return data
 
 
 def clock(seconds):
@@ -33,8 +44,8 @@ class Library:
         self.state = dict(lists=[], stats={}, volume=.75, normalize=True, saver=False, discord_id="", discord_enabled=False, enabled=True,
                           eq=[0]*6, presets={}, studio=False, studio_eq=STUDIO_PRESETS["Wzorzec C"].copy(),
                           studio_presets={})
-        if path.exists():
-            self.state.update(json.loads(path.read_text(encoding="utf-8")))
+        self.notice = ""
+        self.state.update(self.restore())
         if len(self.state["studio_eq"]) != 10:
             self.state["studio_eq"] = STUDIO_PRESETS["Wzorzec C"].copy()
         # A custom preset on a previous version could use a new built-in name.
@@ -49,6 +60,45 @@ class Library:
         self.stats = self.state["stats"]
         self.pending = 0
         self.reset()
+
+    def backups(self):
+        """Newest first. One copy per day on which Lunora was opened with playlists."""
+        return sorted((self.path.parent/"backups").glob("library-*.json"), reverse=True)
+
+    def restore(self):
+        """Read the library, or the newest good copy when the file is damaged or missing."""
+        try:
+            data = read(self.path)
+        except FileNotFoundError:
+            data = None
+        except ValueError:
+            # Keep the damaged file for a manual rescue. Never write over it.
+            self.path.replace(self.path.with_name(f"library-damaged-{int(time.time())}.json"))
+            data = None
+        if data is not None:
+            if data.get("lists"):
+                self.protect(data)
+            return data
+        for copy in self.backups():
+            try:
+                data = read(copy)
+            except (OSError, ValueError):
+                continue
+            save(self.path, data)
+            self.notice = "Przywrócono playlisty z kopii zapasowej."
+            return data
+        return {}
+
+    def protect(self, data):
+        """Copy the playlists before this version of the app gets to change them."""
+        copy = self.path.parent/"backups"/time.strftime("library-%Y%m%d.json")
+        try:
+            if not copy.exists():
+                save(copy, data)
+            for old in self.backups()[5:]:
+                old.unlink(missing_ok=True)
+        except OSError:
+            pass
 
     def commit(self):
         save(self.path, self.state)

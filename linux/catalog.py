@@ -1,7 +1,10 @@
 """Short-lived resolver processes. Only metadata and cover thumbnails go to disk."""
+import functools
 import hashlib
 import json
+import os
 import random
+import shutil
 import re
 import subprocess
 import sys
@@ -15,6 +18,7 @@ from urllib.request import Request, urlopen
 from library import CACHE, save
 
 ROOT = Path(__file__).resolve().parent
+RESOLVER = ROOT/"resolver"
 SLOTS = threading.BoundedSemaphore(2)
 
 
@@ -26,12 +30,27 @@ def request(url, limit=2_000_000):
         return data
 
 
+@functools.cache
+def bytecode():
+    """Compile the resolver once per release instead of on every search and track change.
+
+    Flatpak gives all files the same timestamp, so Python could mistake stale bytecode
+    for current. A directory named after the resolver version rules that out.
+    """
+    release = re.search(r"__version__ = '([\w.]+)'", (RESOLVER/"yt_dlp/version.py").read_text(encoding="utf-8"))
+    folder = CACHE/"bytecode"/f"{release[1] if release else 'unknown'}-{sys.implementation.cache_tag}"
+    if not folder.exists():
+        shutil.rmtree(folder.parent, ignore_errors=True)
+        folder.mkdir(parents=True, exist_ok=True)
+    return dict(os.environ, PYTHONPYCACHEPREFIX=str(folder))
+
+
 def extract(*args):
     with SLOTS:
-        result = subprocess.run([sys.executable, ROOT/"yt-dlp", "--ignore-config", "--simulate",
+        result = subprocess.run([sys.executable, RESOLVER, "--ignore-config", "--simulate",
                                  "--cache-dir", CACHE/"resolver", "--encoding", "utf-8",
                                  "--no-warnings", "--socket-timeout", "8", "--retries", "1",
-                                 "--dump-single-json", *args], capture_output=True, timeout=40)
+                                 "--dump-single-json", *args], capture_output=True, timeout=40, env=bytecode())
     if result.returncode:
         raise OSError("SoundCloud nie udostępnił wyniku. Spróbuj ponownie.")
     return json.loads(result.stdout)
@@ -233,10 +252,11 @@ def resolve(key, saver=False):
     return info["url"], info.get("http_headers") or {}, label
 
 
-def cover(url):
+def cover(url, size=300):
+    # Rows need 44 pixels. The 100-pixel file is several times smaller than the full cover.
     if not url.startswith("https://") or not (urlsplit(url).hostname or "").endswith(".sndcdn.com"):
         return None
-    url = re.sub(r"-(original|t\d+x\d+|large|crop)\.(png|jpe?g)$", "-t300x300.jpg", url)
+    url = re.sub(r"-(original|t\d+x\d+|large|crop)\.(png|jpe?g)$", "-large.jpg" if size <= 100 else "-t300x300.jpg", url)
     directory = CACHE/"art"
     directory.mkdir(parents=True, exist_ok=True)
     path = directory/hashlib.sha256(url.encode()).hexdigest()
@@ -248,8 +268,8 @@ def cover(url):
         temp.write_bytes(data)
         temp.replace(path)
         files = list(directory.glob("*"))
-        if len(files) > 160:
-            for old in sorted(files, key=lambda p: p.stat().st_mtime)[:20]:
+        if len(files) > 600:
+            for old in sorted(files, key=lambda p: p.stat().st_mtime)[:60]:
                 old.unlink(missing_ok=True)
     return path
 

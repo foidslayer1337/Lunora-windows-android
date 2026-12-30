@@ -10,6 +10,7 @@ opts+=(--env=XDG_DATA_HOME=/tmp/lunora-ci-data --env=XDG_CACHE_HOME=/tmp/lunora-
 for ext in mp3 flac ogg m4a; do
   ffmpeg -loglevel error -f lavfi -i 'sine=frequency=660:duration=2' -metadata title="Lunora-$ext" "linux/tests/check.$ext"
 done
+flatpak run "${opts[@]}" --filesystem="$PWD/linux/tests:ro" --command=python3 "$id" -u "$PWD/linux/tests/library_check.py"
 flatpak run "${opts[@]}" --filesystem="$PWD/linux/tests:ro" --command=python3 "$id" -u "$PWD/linux/tests/discord_check.py"
 flatpak run "${opts[@]}" --filesystem="$PWD/linux/tests:ro" --command=python3 "$id" -u "$PWD/linux/tests/studio_check.py"
 flatpak run "${opts[@]}" --filesystem="$PWD/linux/tests:ro" --command=python3 "$id" -u "$PWD/linux/tests/level_check.py"

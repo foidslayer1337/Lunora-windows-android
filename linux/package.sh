@@ -14,12 +14,16 @@ cc -std=c11 -O3 -fPIC -shared -Wall -Wextra -Werror=incompatible-pointer-types \
 cp app/src/main/assets/catalog/lunora_catalog.py "$plugins/"
 cp linux/lunora.svg "$app/share/icons/hicolor/scalable/apps/$id.svg"
 cp linux/lunora.desktop "$app/share/applications/$id.desktop"
-printf '%s\n' '#!/bin/sh' 'exec python3 -B /app/lib/lunora/main.py "$@"' > "$app/bin/lunora"
+printf '%s\n' '#!/bin/sh' 'export MALLOC_ARENA_MAX=2' 'exec python3 -B /app/lib/lunora/main.py "$@"' > "$app/bin/lunora"
 chmod 755 "$app/bin/lunora"
 release=https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23
 curl -fsSL --retry 3 "$release/yt-dlp" -o "$lib/yt-dlp"
 curl -fsSL --retry 3 "$release/SHA2-256SUMS" -o "$dir/checksums"
 (cd "$lib" && grep -E ' [ *]?yt-dlp$' "$dir/checksums" | sha256sum -c -)
+# Unpacked modules can keep their bytecode between runs. Python recompiles a zip every time.
+mkdir "$lib/resolver"
+python3 -m zipfile -e "$lib/yt-dlp" "$lib/resolver"
+rm "$lib/yt-dlp"
 cat > "$dir/build/metadata" <<EOF
 [Application]
 name=$id
@@ -41,5 +45,5 @@ org.mpris.MediaPlayer2.Lunora=own
 EOF
 flatpak build-finish --command=lunora "$dir/build"
 flatpak build-export "$dir/repo" "$dir/build" stable
-flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo "$dir/repo" Lunora-Linux-2.4.2-x86_64.flatpak "$id" stable
-sha256sum Lunora-Linux-2.4.2-x86_64.flatpak
+flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo "$dir/repo" Lunora-Linux-2.5.0-x86_64.flatpak "$id" stable
+sha256sum Lunora-Linux-2.5.0-x86_64.flatpak

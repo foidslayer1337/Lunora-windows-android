@@ -1,54 +1,105 @@
-window { background: linear-gradient(140deg, #173235, #111b22 48%, #10151e); color:#f1faf9; font: 14px "Cantarell", sans-serif; }
-.side { background: alpha(#071318,.62); padding: 26px 15px; border-right: 1px solid alpha(white,.07); }
-.content { padding: 26px 26px 8px; }
-.logo { font-weight:800; font-size:22px; letter-spacing:-1px; }
-.side > box:first-child { margin-bottom:30px; }
-.title { font-weight:800; font-size:30px; letter-spacing:-1px; }
-.headline { font-size:21px; font-weight:700; margin:14px 0 6px; }
-.bold { font-weight:700; }
-.time { font-size:12px; color:#c2d5d9; font-feature-settings:"tnum"; }
-.muted { color:#b2c7cc; font-size:13px; }
-.accent, .current .bold { color:#93f3d9; }
-button, entry, dropdown > button { border-radius:14px; border:1px solid alpha(white,.08); background:alpha(white,.07); color:#f2fffc; padding:9px 14px; box-shadow:none; text-shadow:none; font-weight:600; transition: background 130ms ease; }
-button.image-button { padding:8px; border-radius:50%; background:transparent; border-color:transparent; }
-button.nav { background:transparent; border-color:transparent; padding:12px 10px; color:#bdd1d5; }
-button.active, .current { background:alpha(#76f7d8,.13); color:#acffe5; border-color:alpha(#76f7d8,.2); }
-button.song { padding:3px; border:0; background:transparent; font-weight:400; }
-button:hover, button.nav:hover, button.image-button:hover, button.shelf:hover { background:alpha(white,.13); }
-button:active { background:alpha(white,.22); }
-button.primary, button.play { background:linear-gradient(120deg,#a4f6db,#8cdaca); color:#092c2b; padding:10px 18px; border-radius:24px; }
-button.play { min-width:24px; min-height:24px; padding:9px; }
-button.primary:hover, button.play:hover { background:#c1ffea; }
-button:disabled { opacity:.45; }
-button.shelf, .row { padding:7px 12px; border-radius:16px; background-color:alpha(white,.038); border:1px solid alpha(white,.045); }
-.row.current { background-color:alpha(#8dffe1,.11); border-color:alpha(#8dffe1,.25); }
-.hero, .graph { padding:25px; border-radius:24px; border:1px solid alpha(white,.14); background:linear-gradient(125deg,#245a56,#1d3748 65%,#25334b); margin:10px 0; }
-.hero .title { color:#a0ffe1; font-size:36px; }
-.hero button { margin-top:10px; }
-.transport { padding:14px 22px; background:linear-gradient(115deg,#183333,#1b2634); border-top:1px solid alpha(white,.15); }
-scale trough { background:alpha(white,.15); border:0; border-radius:10px; min-height:5px; min-width:5px; }
-scale highlight, switch:checked { background:#8feaca; border:0; border-radius:15px; }
-scale highlight { margin:0; min-height:2px; min-width:2px; }
-scale slider { background:#effffb; box-shadow:0 1px 5px alpha(black,.3); border:0; }
-.graph { background:linear-gradient(125deg,#1c4037,#1b2b2c 60%,#172428); padding:20px; }
-.graph button.selected { background:#75f4ba; border-color:#a2ffda; color:#103127; }
-.graph .accent { color:#75f4ba; font-weight:700; font-feature-settings:"tnum"; }
-.graph flowboxchild { padding:0; }
-scrollbar.vertical, scrollbar.vertical trough {
-  background:transparent;
-  border:0;
-  box-shadow:none;
+/* Neutral glass. Colour comes from the cover behind it (see glass.py), mint marks what is active. */
+@define-color ink #f5f9fb;
+@define-color soft alpha(#e4f0f8,.68);
+@define-color mint #bdffe4;
+
+window { background:transparent; color:@ink; font:14px "Inter", "Adwaita Sans", "Cantarell", sans-serif; }
+window.dialog { background:#131b26; }
+tooltip { background:#17202c; color:@ink; border-radius:12px; border:1px solid alpha(white,.16); }
+
+.title { font-weight:800; font-size:33px; letter-spacing:-.8px; }
+.headline { font-size:20px; font-weight:700; letter-spacing:-.4px; margin:16px 6px 4px; }
+.bold { font-weight:650; }
+.muted { color:@soft; font-size:13px; }
+.time { color:@soft; font-size:12px; font-feature-settings:"tnum"; }
+.accent { color:@mint; }
+
+/* Page */
+.head { padding:26px 16px 14px 18px; }
+.body { padding:0 18px 124px 12px; }
+.art { border-radius:10px; background:alpha(white,.07); }
+.provider { background:alpha(white,.08); border-radius:99px; padding:6px 11px; font-size:12px; font-weight:600; }
+
+/* Sidebar */
+.side { padding:14px 12px 12px; }
+.brand { margin:4px 6px 20px; }
+.logo { font-weight:800; font-size:20px; letter-spacing:-.7px; }
+
+/* Controls: clear glass with a lit upper rim */
+button, entry {
+  min-height:22px; padding:8px 15px; border:1px solid; border-radius:99px;
+  border-color:alpha(white,.3) alpha(white,.12) alpha(white,.16) alpha(white,.2);
+  background-color:transparent; background-image:linear-gradient(165deg,alpha(white,.17),alpha(white,.06) 55%,alpha(white,.1));
+  color:@ink; box-shadow:none; text-shadow:none; font-weight:600; outline:0 solid transparent;
 }
-scrollbar.vertical slider {
-  min-width:5px;
-  min-height:28px;
-  margin:3px 4px;
-  border:0;
-  border-radius:8px;
-  background:#648775;
-  box-shadow:none;
-  transition:background 120ms ease;
+button:hover { background-image:linear-gradient(165deg,alpha(white,.27),alpha(white,.12) 55%,alpha(white,.18)); }
+button:active { background-image:linear-gradient(165deg,alpha(white,.12),alpha(white,.22)); }
+button:disabled { opacity:.38; }
+button:focus-visible, entry:focus-within { outline:2px solid alpha(@mint,.85); outline-offset:1px; }
+button.nav, button.image-button, button.song, button.card, button.quiet { background-image:none; border-color:transparent; }
+button.nav { padding:10px 13px; color:@soft; }
+button.image-button { min-width:20px; min-height:20px; padding:9px; }
+button.nav:hover, button.image-button:hover, button.quiet:hover { background-color:alpha(white,.1); color:@ink; }
+button.nav.active {
+  color:@ink; border-color:alpha(white,.5) alpha(white,.14) alpha(white,.24) alpha(white,.3);
+  background-image:linear-gradient(165deg,alpha(white,.26),alpha(white,.08) 60%,alpha(white,.15));
 }
-scrollbar.vertical:hover slider { background:#88d9af; }
-scrollbar.vertical slider:active { background:#75f4ba; }
-.provider { background:alpha(#8dffe1,.075); padding:6px 9px; border-radius:14px; font-size:12px; font-weight:600; }
+button.nav.active image { color:@mint; }
+button.primary, button.play, button.selected {
+  color:#07251f; border-color:alpha(white,.95) alpha(white,.35) alpha(#5fbfa4,.7) alpha(white,.6);
+  background-image:linear-gradient(165deg,#e9fff6,#aef5d8 60%,#c6ffe9);
+}
+button.primary:hover, button.play:hover, button.selected:hover { background-image:linear-gradient(165deg,#ffffff,#c8ffe8); }
+button.play { min-width:24px; min-height:24px; padding:11px; border-radius:50%; }
+entry { padding:9px 15px; }
+entry.search { min-height:30px; font-size:15px; }
+entry image { color:@soft; margin-right:6px; }
+entry selection { background:alpha(@mint,.4); }
+
+/* Tracks and playlists */
+.row { padding:0 6px 0 0; border-radius:16px; }
+.row:hover { background-color:alpha(white,.075); }
+.row.current { background-image:linear-gradient(100deg,alpha(@mint,.2),alpha(@mint,.05)); }
+.row.current .bold { color:@mint; }
+button.song { padding:5px 6px; border-radius:16px; font-weight:400; }
+button.song:hover, button.card:hover { background-image:none; }
+.row button.image-button { opacity:.55; }
+.row:hover button.image-button, .row button.image-button:focus { opacity:1; }
+flowboxchild { padding:0; border-radius:22px; }
+button.card { padding:10px; border-radius:22px; }
+button.card:hover { background-color:alpha(white,.09); }
+button.card .art { border-radius:16px; margin-bottom:8px; }
+
+.leader { padding:5px 8px 5px 12px; }
+
+/* Panels */
+.hero, .graph {
+  padding:22px; margin:4px 0 10px 6px; border-radius:26px; border:1px solid;
+  border-color:alpha(white,.36) alpha(white,.12) alpha(white,.2) alpha(white,.24);
+  background-image:linear-gradient(160deg,alpha(white,.13),alpha(white,.04) 45%,alpha(white,.08));
+}
+.figure { font-size:52px; font-weight:800; letter-spacing:-2.5px; color:@mint; font-feature-settings:"tnum"; margin-bottom:14px; }
+.hero .headline { margin:0; }
+.graph .accent { font-weight:700; font-feature-settings:"tnum"; }
+.graph flowboxchild { border-radius:99px; }
+.sheet { padding:20px 24px 24px; }
+.sheet .headline { margin:0; }
+popover > contents { padding:7px; border-radius:20px; background-color:#1a2532; border:1px solid alpha(white,.2); box-shadow:0 8px 24px alpha(black,.35); }
+
+/* Dock */
+.transport { padding:10px 18px 10px 14px; }
+.toast { padding:9px 18px; }
+.toast button { padding:4px 12px; }
+scale { padding:9px 7px; }
+scale trough { min-height:5px; min-width:5px; border:0; border-radius:9px; background:alpha(white,.2); }
+scale highlight { min-height:5px; min-width:5px; margin:0; border:0; border-radius:9px; background:@mint; }
+scale slider { min-width:14px; min-height:14px; margin:-5px; border:0; border-radius:50%; background:#fff; box-shadow:0 1px 4px alpha(black,.4); }
+switch { border:0; border-radius:99px; background:alpha(white,.18); }
+switch:checked { background:#53c9a3; }
+switch slider { min-width:22px; min-height:22px; margin:2px; border:0; border-radius:50%; background:#fff; box-shadow:0 1px 3px alpha(black,.35); }
+
+scrollbar, scrollbar trough { background:transparent; border:0; box-shadow:none; }
+scrollbar.vertical slider { min-width:5px; min-height:32px; margin:3px; border:0; border-radius:9px; background:alpha(white,.24); }
+scrollbar.vertical:hover slider { background:alpha(white,.45); }
+scrollbar.vertical { margin-bottom:104px; }
+windowcontrols button { min-width:16px; min-height:16px; padding:6px; margin-left:4px; border-radius:50%; background-image:none; background-color:alpha(white,.1); }
