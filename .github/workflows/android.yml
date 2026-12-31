@@ -40,7 +40,7 @@ jobs:
           ./gradlew :app:assembleDebug -PlunoraMobileInstall
           mkdir -p usb out
           cp app/build/outputs/apk/debug/app-debug.apk usb/Lunora-Mobile.apk
-          cp tools/android-update/{Install.ps1,GitHubUpdates.ps1,copy-library.sh,Instrukcja.txt} usb/
+          cp tools/android-update/{Install.ps1,copy-library.sh,Instrukcja.txt} usb/
           for cmd in tools/android-update/*.cmd; do sed 's/$/\r/' "$cmd" > "usb/$(basename "$cmd")"; done
           signer=$(find "$ANDROID_HOME/build-tools" -path '*/lib/apksigner.jar' | sort -V | tail -1)
           cp "$signer" usb/apksigner.jar

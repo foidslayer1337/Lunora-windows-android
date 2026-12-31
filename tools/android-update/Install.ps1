@@ -67,7 +67,6 @@ try {
     }
     Run $adb @('shell','am','start','-n',"$mobile/pl.bigp.player.MainActivity")
     Write-Host 'Gotowe. Otworz na telefonie Lunora Mobile.'
-    if (!(Test-Path -LiteralPath $official)) { Write-Host 'Aby kolejne APK pobierac z GitHuba bez kabla, uruchom raz Wlacz-aktualizacje-GitHub.cmd.' }
 } catch {
     Write-Host $_.Exception.Message
     exit 1
