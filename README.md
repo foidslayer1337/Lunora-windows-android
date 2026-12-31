@@ -8,12 +8,10 @@ A lightweight music player for iOS, Android, Windows and Linux. Play local files
 | --- | --- | --- | --- |
 | **Windows** x64 | 3.0.1 | [**Lunora-Windows-3.0.1-x64.zip**](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v3.0.1/Lunora-Windows-3.0.1-x64.zip) | [Extract and run](#windows) |
 | **Linux** x86_64 | 3.0.1 | [**Lunora-Linux-3.0.1-x86_64.flatpak**](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v3.0.1/Lunora-Linux-3.0.1-x86_64.flatpak) | [Open it or use the terminal](#linux) |
-| **Android** | 2.2.1 | [**Lunora.apk**](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.2.1/Lunora.apk) | [Install over your existing version](#android) |
+| **Android** | 2.4.0 | [**Lunora.apk**](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.4.0/Lunora.apk) | [Install over your existing version](#android) |
 | **iOS / iPadOS** 15+ | 2.2.1 | [**Lunora-iOS-2.2.1-unsigned.ipa**](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/ios-v2.2.1/Lunora-iOS-2.2.1-unsigned.ipa) | [Sign it with your Apple account](#ios) |
 
 Updating keeps your playlists. See [where they are stored](#your-playlists-after-an-update).
-
-The new look for Android, with Liquid Glass, black and white mode and the full screen player, is ready in the source as 2.4.0. The download above will change once that version is signed.
 
 [All releases](https://github.com/foidslayer1337/Lunora-windows-android/releases) · The app interface is in Polish.
 
@@ -152,7 +150,7 @@ Swipe the mini player left or right to change tracks. Tap the title to open the 
 
 Download `Lunora.apk` on your phone and open it. Android asks once for permission to install apps from your browser. Install it over your existing version. If Android reports a different signature, keep the old app, because removing it deletes its playlists, and use the migration below.
 
-For a one-time migration from an older GitHub build, keep the old app installed. Extract the [USB migration package](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.2.1/Lunora-Android-USB.zip) on Windows and follow the [migration instructions](tools/android-update/Instrukcja.txt). Check your playlists in Lunora Mobile before removing the old app. Future updates only need the APK.
+For a one-time migration from an older GitHub build, keep the old app installed. Extract the [USB migration package](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.4.0/Lunora-Android-USB.zip) on Windows and follow the [migration instructions](tools/android-update/Instrukcja.txt). Check your playlists in Lunora Mobile before removing the old app. Future updates only need the APK.
 
 ## Linux
 
