@@ -55,8 +55,11 @@ jobs:
         run: |
           tag="android-v$VERSION"
           if ! gh release view "$tag" > /dev/null 2>&1; then
-            gh release create "$tag" --target "$BUILD_SHA" --title "Lunora $VERSION · Android" --notes "Android release" --draft
+            # GitHub refuses a tag on an older commit when a workflow changed since then. The app itself must be the same.
+            git fetch -q --depth 1 origin "$BUILD_SHA"
+            git diff --exit-code --stat "$BUILD_SHA" HEAD -- app gradle build.gradle settings.gradle gradle.properties
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Lunora $VERSION · Android" --notes "Android release" --draft --latest=false
           fi
           gh release upload "$tag" out/Lunora.apk out/Lunora-Android-USB.zip out/Lunora-podpis.sha256 --clobber
-          gh release edit "$tag" --draft=false --notes-file tools/android-update/release-note.md
+          gh release edit "$tag" --draft=false --latest=false --notes-file tools/android-update/release-note.md
           gh release view "$tag" --json assets --jq '.assets[].url'
