@@ -29,7 +29,7 @@ The window repaints only when something on it changes. While it is minimized or 
 
 ## Language
 
-Windows, Linux and Android show the interface in Polish when the system is in Polish, and in English otherwise. To choose it yourself, open **Settings → Język · Language** (**Ustawienia** in Polish). The change works at once, without a restart, and the app remembers it. Your playlists and presets keep their names. This page uses the English names.
+Windows and Linux from version 3.1.0 and Android from version 2.5.0 show the interface in Polish when the system is in Polish, and in English otherwise. To choose it yourself, open **Settings → Język · Language** (**Ustawienia** in Polish). The change works at once, without a restart, and the app remembers it. Your playlists and presets keep their names. This page uses the English names.
 
 ## Features
 
