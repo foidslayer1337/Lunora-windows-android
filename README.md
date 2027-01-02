@@ -6,8 +6,8 @@ A lightweight music player for iOS, Android, Windows and Linux. Play local files
 
 | Platform | Version | Download | Installation |
 | --- | --- | --- | --- |
-| **Windows** x64 | 3.0.1 | [**Lunora-Windows-3.0.1-x64.zip**](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v3.0.1/Lunora-Windows-3.0.1-x64.zip) | [Extract and run](#windows) |
-| **Linux** x86_64 | 3.0.1 | [**Lunora-Linux-3.0.1-x86_64.flatpak**](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v3.0.1/Lunora-Linux-3.0.1-x86_64.flatpak) | [Open it or use the terminal](#linux) |
+| **Windows** x64 | 3.1.0 | [**Lunora-Windows-3.1.0-x64.zip**](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/windows-v3.1.0/Lunora-Windows-3.1.0-x64.zip) | [Extract and run](#windows) |
+| **Linux** x86_64 | 3.1.0 | [**Lunora-Linux-3.1.0-x86_64.flatpak**](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v3.1.0/Lunora-Linux-3.1.0-x86_64.flatpak) | [Open it or use the terminal](#linux) |
 | **Android** | 2.4.0 | [**Lunora.apk**](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/android-v2.4.0/Lunora.apk) | [Install over your existing version](#android) |
 | **iOS / iPadOS** 15+ | 2.2.1 | [**Lunora-iOS-2.2.1-unsigned.ipa**](https://github.com/foidslayer1337/Lunora-windows-android/releases/download/ios-v2.2.1/Lunora-iOS-2.2.1-unsigned.ipa) | [Sign it with your Apple account](#ios) |
 
@@ -161,10 +161,10 @@ For a one-time migration from an older GitHub build, keep the old app installed.
 Run these commands in any directory. They download the bundle and install it. Flatpak and an internet connection are required. The first installation may download the shared freedesktop 25.08 runtime.
 
 ```sh
-curl -LO https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v3.0.1/Lunora-Linux-3.0.1-x86_64.flatpak
+curl -LO https://github.com/foidslayer1337/Lunora-windows-android/releases/download/linux-v3.1.0/Lunora-Linux-3.1.0-x86_64.flatpak
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 flatpak install --user flathub org.freedesktop.Platform//25.08
-flatpak install --user --bundle ./Lunora-Linux-3.0.1-x86_64.flatpak
+flatpak install --user --bundle ./Lunora-Linux-3.1.0-x86_64.flatpak
 flatpak run io.github.foidslayer1337.Lunora
 ```
 
