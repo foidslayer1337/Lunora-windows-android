@@ -78,7 +78,7 @@ try {
     Write-Output "PASS queue; working set $([Math]::Round($process.WorkingSet64 / 1MB)) MB, private $([Math]::Round($process.PrivateMemorySize64 / 1MB)) MB"
 
     Invoke-Id 'Toggle'
-    Wait-Until { (Get-Name 'Toggle') -match '^Odtw' } 'Not paused'
+    Wait-Until { (Get-Name 'Toggle') -match '^(Odtw|Play$)' } 'Not paused'
     $stats = Join-Path $data 'listening.json'
     function Get-Heard { ((Get-Content -Raw $stats | ConvertFrom-Json).PSObject.Properties.Value | Measure-Object -Property Ms -Sum).Sum }
     Invoke-Id 'StatsTab'
@@ -123,6 +123,13 @@ try {
     Wait-Until { (Find-Id 'PlayerTab') -and !(Find-Id 'CinemaTitle') } 'Full screen did not close'
     Write-Output 'PASS look, black and white, settings, full screen'
 
+    Invoke-Id 'SettingsTab'
+    foreach ($step in @(@('LanguageEn', 'en', 'Settings'), @('LanguagePl', 'pl', 'Ustawienia'), @('LanguageEn', 'en', 'Settings'))) {
+        Invoke-Id $step[0]
+        Wait-Until { (Get-Name 'SettingsTab') -eq $step[2] -and (Read-Library).Language -eq $step[1] } "$($step[0]) did not change the language"
+    }
+    Write-Output 'PASS English and Polish'
+
     Invoke-Id 'PlayerTab'
     Invoke-Id 'EqPreset1'
     Wait-Until { $l = Read-Library; $l.Eq -and (Join-Gains $l) -eq '6,4,1,0,-1,0' } 'Bass differs from the phone'
@@ -155,7 +162,7 @@ try {
                 Invoke-Id 'SearchTab'
                 Set-Text 'Query' ('https://soundcloud.com/the-concept-band/sets/the-royal-concept-ep' + $tag)
                 Invoke-Id 'RunSearch'
-                Wait-Until { (Get-Name 'Status') -like '*Do ponowienia*' } 'The set was not imported' 60
+                Wait-Until { (Get-Name 'Status') -match 'Do ponowienia|To retry' } 'The set was not imported' 60
                 Start-Sleep 5
                 $lists = @((Read-Library).Playlists)
                 if ($lists.Count -ne 2 -or $lists[1].Songs.Count -lt 2 -or $lists[1].Songs[0].Id -ne '75206121') { throw 'The set changed its order' }
@@ -175,12 +182,13 @@ try {
     $copies = @(Get-ChildItem (Join-Path $data 'backups') -Filter 'library-*.json')
     if ($copies.Count -ne 1 -or (Get-Content -Raw $copies[0].FullName | ConvertFrom-Json).Playlists[0].Name -ne 'Cardio') { throw 'No copy of the library of version 2' }
     Start-Lunora @()
+    Wait-Until { (Get-Name 'SettingsTab') -eq 'Settings' } 'The language was not kept after a restart'
     Invoke-Id 'LibraryTab'
     Wait-Until { Find-Id 'PlaylistCard' } 'The playlist is gone after a restart'
     Stop-Lunora
     $saved = @((Read-Library).Playlists)
     if ($saved.Count -ne $lists -or $saved[0].Name -ne 'Cardio' -or $saved[0].Songs.Count -ne 2) { throw 'The playlist changed' }
-    Write-Output 'PASS restart, daily copy, same playlists'
+    Write-Output 'PASS restart, daily copy, same playlists and language'
 } finally {
     if ($process -and !$process.HasExited) { $process.Kill() }
     $env:LUNORA_DATA = $null

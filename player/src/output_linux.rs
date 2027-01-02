@@ -3,6 +3,8 @@ use std::ptr::null;
 
 use libloading::{Library, Symbol};
 
+use crate::language::tr;
+
 #[repr(C)]
 struct Spec {
     format: c_int,
@@ -37,7 +39,7 @@ const PLAYBACK: c_int = 1;
 
 impl Card {
     pub fn open(rate: u32) -> Result<Card, String> {
-        let missing = "Brak systemu dźwięku PulseAudio lub PipeWire.";
+        let missing = tr("Brak systemu dźwięku PulseAudio lub PipeWire.", "PulseAudio or PipeWire is not available.");
         unsafe {
             let library = Library::new("libpulse-simple.so.0").map_err(|_| missing)?;
             let frame = 8;
@@ -47,10 +49,10 @@ impl Card {
             let mut error = 0;
             let stream = {
                 let new: Symbol<New> = library.get(b"pa_simple_new\0").map_err(|_| missing)?;
-                let (name, title): (&CStr, &CStr) = (c"Lunora", c"Muzyka");
+                let (name, title): (&CStr, &CStr) = (c"Lunora", if crate::language::english() { c"Music" } else { c"Muzyka" });
                 new(null(), name.as_ptr(), PLAYBACK, null(), title.as_ptr(), &spec, null(), &attributes, &mut error)
             };
-            if stream.is_null() { Err("Nie można otworzyć urządzenia dźwiękowego.".into()) } else { Ok(Card { library, stream, rate }) }
+            if stream.is_null() { Err(tr("Nie można otworzyć urządzenia dźwiękowego.", "Could not open the sound device.").into()) } else { Ok(Card { library, stream, rate }) }
         }
     }
     pub fn lost(&self) -> bool {
@@ -65,7 +67,7 @@ impl Card {
     pub fn write(&mut self, pcm: &[f32]) -> Result<(), String> {
         let mut error = 0;
         let result = unsafe { self.library.get::<Write>(b"pa_simple_write\0").map_or(-1, |f| f(self.stream, pcm.as_ptr().cast(), size_of_val(pcm), &mut error)) };
-        if result < 0 { Err("Utracono połączenie z systemem dźwięku.".into()) } else { Ok(()) }
+        if result < 0 { Err(tr("Utracono połączenie z systemem dźwięku.", "The connection to the sound system was lost.").into()) } else { Ok(()) }
     }
     pub fn start(&mut self) -> Result<(), String> {
         Ok(())

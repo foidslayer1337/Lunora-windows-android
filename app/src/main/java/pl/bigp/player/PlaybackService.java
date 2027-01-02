@@ -74,7 +74,7 @@ public class PlaybackService extends Service {
         stats=ListeningStats.get(this);
         manager=(AudioManager)getSystemService(AUDIO_SERVICE);
         if(Build.VERSION.SDK_INT>=26){
-            getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("playback","Odtwarzanie",NotificationManager.IMPORTANCE_LOW));
+            getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("playback",getString(R.string.playback),NotificationManager.IMPORTANCE_LOW));
             focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attributes()).setOnAudioFocusChangeListener(focusListener).build();
         }
         IntentFilter filter=new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
@@ -205,7 +205,7 @@ public class PlaybackService extends Service {
     }
     private void failed(Slot slot){
         if(slot.closed)return;
-        if(slot==current){stats.stopped(this);wanted=false;error="Nie udało się odtworzyć nagrania.";slot.ready=false;publish();}
+        if(slot==current){stats.stopped(this);wanted=false;error=getString(R.string.playback_failed);slot.ready=false;publish();}
         else if(slot==next)dropNext();
     }
     private void prepareNext(){

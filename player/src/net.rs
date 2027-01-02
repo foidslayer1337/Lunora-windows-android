@@ -7,6 +7,8 @@ use serde_json::Value;
 use ureq::tls::{RootCerts, TlsConfig};
 use ureq::{Agent, Body, ResponseExt, http::Response};
 
+use crate::language::tr;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Error {
     /// The server answered with an error code.
@@ -19,9 +21,9 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            Error::Status(code) => write!(f, "Serwer odpowiedział błędem {code}. Spróbuj ponownie."),
-            Error::Offline => f.write_str("Brak połączenia z serwerem. Sprawdź internet."),
-            Error::TooLarge | Error::Damaged => f.write_str("Serwer zwrócił nieczytelną odpowiedź. Spróbuj ponownie."),
+            Error::Status(code) => f.write_str(&trf!("Serwer odpowiedział błędem {code}. Spróbuj ponownie.", "The server answered with error {code}. Try again.")),
+            Error::Offline => f.write_str(tr("Brak połączenia z serwerem. Sprawdź internet.", "No connection to the server. Check your internet.")),
+            Error::TooLarge | Error::Damaged => f.write_str(tr("Serwer zwrócił nieczytelną odpowiedź. Spróbuj ponownie.", "The server sent an unreadable answer. Try again.")),
         }
     }
 }

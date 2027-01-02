@@ -9,14 +9,22 @@ use egui::Context;
 
 use crate::covers::{Covers, Done};
 use crate::decode::{Source, is_audio};
-use crate::discord::Discord;
+use crate::discord::{self, Discord};
 use crate::dsp;
 use crate::glass::Field;
+use crate::language::{self, Text, show, tr};
 use crate::library::{self, Disk, Library, Look, Missing, Playlist, Song, Stats};
-use crate::player::{Note, Playback};
 use crate::platform::{self, Command, Playing};
+use crate::player::{Note, Playback};
 use crate::soundcloud::SoundCloud;
 use crate::{discovery, import, local, work};
+
+const FOR_YOU: Text = ("Dla Ciebie", "For You");
+const CHOOSING: Text = ("Dobieram utwory z Twoich playlist…", "Choosing songs based on your playlists…");
+
+/// Names of the built-in presets in both languages, so that changing the language never makes two alike.
+const RESERVED: [&str; 18] =
+    ["Ręcznie", "Custom", "Wzorzec C", "Reference C", "Płasko", "Flat", "Bas", "Bass", "Głęboki bas", "Deep bass", "Wokal", "Vocal", "Hip-hop", "Elektronika", "Electronic", "Rock", "Pełnia", "Full"];
 
 pub type Job = Box<dyn FnOnce(&mut App) + Send>;
 
@@ -111,7 +119,7 @@ pub struct App {
     pub page_since: Instant,
     pub detail: Option<u64>,
     pub results: Vec<Song>,
-    pub heading: String,
+    pub heading: Text,
     pub home: bool,
     pub feed_note: String,
     pub feed_busy: bool,
@@ -134,7 +142,7 @@ pub struct App {
     pub band: usize,
     pub preset: String,
     pub audible: i32,
-    pub discord_note: String,
+    pub discord_note: Text,
 
     /// Pictures on their way to the graphics card.
     arrived: Vec<Done>,
@@ -176,7 +184,7 @@ impl App {
             page_since: Instant::now(),
             detail: None,
             results: vec![],
-            heading: String::new(),
+            heading: FOR_YOU,
             home: true,
             feed_note: String::new(),
             feed_busy: false,
@@ -196,7 +204,7 @@ impl App {
             band: 0,
             preset: String::new(),
             audible: if library.volume > 0 { library.volume } else { 75 },
-            discord_note: "Wyłączone".into(),
+            discord_note: discord::OFF,
             arrived: vec![],
             lights: None,
             lit: String::new(),
@@ -254,7 +262,7 @@ impl App {
 
     pub fn go_home(&mut self, again: bool) {
         self.home = true;
-        self.heading = "Dla Ciebie".into();
+        self.heading = FOR_YOU;
         let saved = self.library.saved();
         if saved.is_empty() {
             self.results.clear();
@@ -268,7 +276,7 @@ impl App {
         let cached = discovery::read(&self.folder, &profile);
         if let Some(feed) = &cached {
             self.results = feed.songs.clone();
-            self.feed_note = feed.note.clone();
+            self.feed_note = discovery::note(&feed.note);
             if !again && !feed.old() {
                 return;
             }
@@ -276,11 +284,11 @@ impl App {
             self.results.clear();
         }
         if self.import.is_some() {
-            self.feed_note = "Polecenia będą dostępne po imporcie.".into();
+            self.feed_note = tr("Polecenia będą dostępne po imporcie.", "Suggestions will be back after the import.").into();
             return;
         }
         self.feed_busy = true;
-        self.feed_note = "Dobieram utwory z Twoich playlist…".into();
+        self.feed_note = show(CHOOSING).into();
         let turn = cached.as_ref().map_or(discovery::now() as i64 / 86400, |f| f.turn + 1);
         let (hub, folder, cloud, shown) = (self.hub.clone(), self.folder.clone(), self.cloud.clone(), cached.is_some());
         work::thread("discovery", move || {
@@ -293,11 +301,11 @@ impl App {
                 app.feed_note = match feed {
                     Ok(feed) if !feed.songs.is_empty() => {
                         app.results = feed.songs;
-                        feed.note
+                        discovery::note(&feed.note)
                     }
-                    Ok(_) => "Brak nowych propozycji. Spróbuj odświeżyć później.".into(),
-                    Err(_) if shown => "Pokazuję ostatnie zapisane propozycje.".into(),
-                    Err(_) => "Nie udało się pobrać poleceń. Spróbuj ponownie.".into(),
+                    Ok(_) => tr("Brak nowych propozycji. Spróbuj odświeżyć później.", "No new suggestions. Try refreshing later.").into(),
+                    Err(_) if shown => tr("Pokazuję ostatnie zapisane propozycje.", "Showing the last saved suggestions.").into(),
+                    Err(_) => tr("Nie udało się pobrać poleceń. Spróbuj ponownie.", "Could not get suggestions. Try again.").into(),
                 };
             });
         });
@@ -310,9 +318,9 @@ impl App {
         self.go_home(false);
     }
 
-    fn show_results(&mut self, songs: Vec<Song>, heading: &str) {
+    fn show_results(&mut self, songs: Vec<Song>, heading: Text) {
         self.home = false;
-        self.heading = heading.into();
+        self.heading = heading;
         self.results = songs;
         let first = self.results.first().cloned();
         self.player.preview(first.as_ref());
@@ -328,7 +336,7 @@ impl App {
         }
         self.turn += 1;
         let (turn, hub, cloud) = (self.turn, self.hub.clone(), self.cloud.clone());
-        self.say("Szukam na SoundCloud…");
+        self.say(tr("Szukam na SoundCloud…", "Searching SoundCloud…"));
         work::thread("search", move || {
             let found = import::spotify_track(&query).and_then(|q| cloud.search(q.as_deref().unwrap_or(&query), 40));
             hub.post(move |app| {
@@ -337,8 +345,8 @@ impl App {
                 }
                 match found {
                     Ok(songs) => {
-                        app.say(if songs.is_empty() { format!("Brak wyników dla „{query}”.") } else { String::new() });
-                        app.show_results(songs, "Wyniki wyszukiwania");
+                        app.say(if songs.is_empty() { trf!("Brak wyników dla „{query}”.", "No results for “{query}”.") } else { String::new() });
+                        app.show_results(songs, ("Wyniki wyszukiwania", "Search results"));
                     }
                     Err(e) => app.say(e),
                 }
@@ -355,7 +363,7 @@ impl App {
         self.turn += 1;
         let (turn, hub, folder) = (self.turn, self.hub.clone(), self.folder.clone());
         if paths.len() > 1 {
-            self.say("Czytam pliki…");
+            self.say(tr("Czytam pliki…", "Reading files…"));
         }
         work::thread("tags", move || {
             let mut files = vec![];
@@ -369,10 +377,10 @@ impl App {
                     return;
                 }
                 if songs.is_empty() {
-                    return app.say("Nie znalazłem tu plików audio.");
+                    return app.say(tr("Nie znalazłem tu plików audio.", "No audio files found here."));
                 }
                 app.say("");
-                app.show_results(songs, "Pliki z komputera");
+                app.show_results(songs, ("Pliki z komputera", "Files from your computer"));
                 app.go(Page::Search);
                 app.player.start(&app.results, 0, None);
             });
@@ -438,8 +446,8 @@ impl App {
     pub fn choose_list(&mut self, song: Song, at: egui::Pos2) {
         let mut items: Vec<Item> = self.library.playlists.iter().map(|p| Item { text: p.name.clone(), act: Some(Act::AddTo(song.clone(), p.uid)) }).collect();
         items.push(Item {
-            text: "+  Nowa playlista".into(),
-            act: Some(Act::Ask(Dialog::Prompt { title: "Nowa playlista", hint: "Nazwa playlisty", text: String::new(), then: Then::NewList(Some(song)) })),
+            text: tr("+  Nowa playlista", "+  New playlist").into(),
+            act: Some(Act::Ask(Dialog::Prompt { title: tr("Nowa playlista", "New playlist"), hint: tr("Nazwa playlisty", "Playlist name"), text: String::new(), then: Then::NewList(Some(song)) })),
         });
         self.menu = Some(Menu { at, items, since: Instant::now() });
     }
@@ -447,12 +455,12 @@ impl App {
     pub fn add(&mut self, song: Song, uid: u64) {
         let Some(list) = self.library.playlist_mut(uid) else { return };
         if list.contains(song.key()) {
-            return self.say("Utwór jest już na tej playliście.");
+            return self.say(tr("Utwór jest już na tej playliście.", "This song is already in the playlist."));
         }
         list.songs.push(song.plain());
         let name = list.name.clone();
         self.changed(uid);
-        self.say(format!("Dodano do {name}"));
+        self.say(trf!("Dodano do {name}", "Added to {name}"));
     }
 
     pub fn answer(&mut self, text: String, then: Then) {
@@ -480,8 +488,8 @@ impl App {
                 }
             }
             Then::Preset => {
-                let taken = self.built_in().iter().any(|p| p.0 == text) || text == "Ręcznie";
-                let name = if taken { text + " (własny)" } else { text };
+                let taken = RESERVED.contains(&text.as_str());
+                let name = if taken { text + tr(" (własny)", " (my own)") } else { text };
                 let gains = self.library.active_gains().to_vec();
                 let presets = if self.library.studio { &mut self.library.studio_presets } else { &mut self.library.presets };
                 presets.insert(name.clone(), gains);
@@ -511,13 +519,13 @@ impl App {
 
     pub fn import_list(&mut self, key: String, retry: bool) {
         if self.import.is_some() || key.is_empty() {
-            return self.say("Sprawdź playlistę i zakończ poprzedni import.");
+            return self.say(tr("Sprawdź playlistę i zakończ poprzedni import.", "Check the playlist and finish the previous import."));
         }
         self.turn += 1;
         let id = self.turn;
         let label = import::provider(&key).to_owned();
         self.import = Some(Import { cancel: Default::default(), id, label: label.clone() });
-        self.say(format!("{label}  ·  Odczytuję publiczną playlistę…"));
+        self.say(trf!("{label}  ·  Odczytuję publiczną playlistę…", "{label}  ·  Reading the public playlist…"));
         let known = self.library.playlists.iter().find(|p| import::identity(p.link()) == import::identity(&key));
         if let Some(list) = known.filter(|_| retry) {
             let (uid, rows) = (list.uid, list.missing.clone());
@@ -596,7 +604,7 @@ impl App {
                     hub.post(move |app| {
                         if app.import.as_ref().is_some_and(|i| i.id == id) {
                             if stopped {
-                                app.end_import("Import zatrzymany. Wklej link ponownie, żeby wznowić.".into());
+                                app.end_import(tr("Import zatrzymany. Wklej link ponownie, żeby wznowić.", "Import stopped. Paste the link again to resume.").into());
                             } else {
                                 app.finish_import(uid, count);
                             }
@@ -628,7 +636,7 @@ impl App {
         let label = self.import.as_ref().map(|i| i.label.clone()).unwrap_or_default();
         let (songs, missing) = self.library.playlist(uid).map_or((0, 0), |p| (p.songs.len(), p.missing.len()));
         let added = tried.saturating_sub(missing);
-        self.end_import(format!("{label}   ·   Dodano {added}   ·   Na liście {songs}   ·   Do ponowienia {missing}"));
+        self.end_import(trf!("{label}   ·   Dodano {added}   ·   Na liście {songs}   ·   Do ponowienia {missing}", "{label}   ·   Added {added}   ·   In the list {songs}   ·   To retry {missing}"));
         if let Some(list) = self.library.playlist(uid) {
             self.player.sync(list);
         }
@@ -649,7 +657,7 @@ impl App {
             import.cancel.store(true, Ordering::Relaxed);
             // Before the list was read there is nothing to wait for.
             if self.toast.ends_with('…') {
-                self.end_import("Import zatrzymany. Wklej link ponownie, żeby wznowić.".into());
+                self.end_import(tr("Import zatrzymany. Wklej link ponownie, żeby wznowić.", "Import stopped. Paste the link again to resume.").into());
             }
         }
     }
@@ -721,15 +729,15 @@ impl App {
         let song = self.player.current.as_ref();
         if self.library.discord_enabled {
             let cover = song.map(|s| crate::soundcloud::cover_url(&s.image, "t500x500")).unwrap_or_default();
-            let track = song.filter(|_| playing).map(|s| (s.name.as_str(), s.artist.as_str(), cover.as_str()));
+            let track = song.filter(|_| playing).map(|s| (s.name.as_str(), local::artist(&s.artist), cover.as_str()));
             self.discord.update(track, position, duration);
-            self.discord_note = if track.is_some() { self.discord.status().into() } else { "Włącz odtwarzanie".into() };
+            self.discord_note = if track.is_some() { self.discord.status() } else { discord::PLAY_FIRST };
         }
         if let Some(media) = &mut self.media {
             media.update(&Playing {
                 key: song.map(|s| s.key().to_owned()).unwrap_or_default(),
                 title: song.map(|s| s.name.clone()).unwrap_or_default(),
-                artist: song.map(|s| s.artist.clone()).unwrap_or_default(),
+                artist: song.map(|s| local::artist(&s.artist).to_owned()).unwrap_or_default(),
                 cover: self.cover_file.clone(),
                 position_ms: position,
                 duration_ms: duration,
@@ -801,21 +809,41 @@ impl App {
         scene.backdrop(look)
     }
 
+    /// `pl`, `en` or empty for the language of the system.
+    pub fn set_language(&mut self, code: &str) {
+        self.library.language = code.into();
+        language::choose(code);
+        self.preset.clear();
+        // An open menu would keep its texts.
+        (self.menu, self.dialog) = (None, None);
+        // The progress of an import is written anew with the next song.
+        if self.import.is_none() {
+            self.say(tr("Zmieniono język.", "Language changed."));
+        }
+        if self.feed_busy {
+            self.feed_note = show(CHOOSING).into();
+        } else if self.home {
+            self.go_home(false);
+        }
+        self.save();
+        self.tick();
+    }
+
     // Equaliser
 
     pub fn built_in(&self) -> Vec<(&'static str, Vec<f64>)> {
         if self.library.studio {
-            return vec![("Wzorzec C", dsp::REFERENCE.to_vec()), ("Płasko", vec![0.; 10])];
+            return vec![(tr("Wzorzec C", "Reference C"), dsp::REFERENCE.to_vec()), (tr("Płasko", "Flat"), vec![0.; 10])];
         }
         [
-            ("Płasko", [0., 0., 0., 0., 0., 0.]),
-            ("Bas", [6., 4., 1., 0., -1., 0.]),
-            ("Głęboki bas", [7., 5., 1., 0., 1., 2.]),
-            ("Wokal", [-3., -2., 2., 4., 3., 0.]),
+            (tr("Płasko", "Flat"), [0., 0., 0., 0., 0., 0.]),
+            (tr("Bas", "Bass"), [6., 4., 1., 0., -1., 0.]),
+            (tr("Głęboki bas", "Deep bass"), [7., 5., 1., 0., 1., 2.]),
+            (tr("Wokal", "Vocal"), [-3., -2., 2., 4., 3., 0.]),
             ("Hip-hop", [5., 3., -2., 1., -1., 4.]),
-            ("Elektronika", [5., 3., -2., 0., 3., 5.]),
+            (tr("Elektronika", "Electronic"), [5., 3., -2., 0., 3., 5.]),
             ("Rock", [4., 2., -1., -2., 2., 4.]),
-            ("Pełnia", [3., 2., 0., -1., 0., 1.]),
+            (tr("Pełnia", "Full"), [3., 2., 0., -1., 0., 1.]),
         ]
         .map(|(name, gains)| (name, gains.to_vec()))
         .to_vec()
@@ -835,7 +863,7 @@ impl App {
         self.library.discord_enabled = on;
         if !on {
             self.discord.update(None, 0, 0);
-            self.discord_note = "Wyłączone".into();
+            self.discord_note = discord::OFF;
         }
         self.save();
         self.tick();
@@ -915,3 +943,23 @@ fn gather(folder: &Path, files: &mut Vec<PathBuf>, depth: u32) {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_built_in_preset_is_reserved_in_both_languages() {
+        let (hub, _inbox) = Hub::new(|| {});
+        let folder = std::env::temp_dir().join(format!("lunora-presets-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut app = App::new(folder.clone(), crate::library::open(&folder).unwrap(), hub);
+        for (code, studio) in [("pl", false), ("pl", true), ("en", false), ("en", true)] {
+            language::choose(code);
+            app.library.studio = studio;
+            assert!(app.built_in().iter().all(|p| RESERVED.contains(&p.0)), "{code} {studio}");
+        }
+        app.close();
+        drop(app);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+}

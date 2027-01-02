@@ -12,6 +12,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
+use crate::language::tr;
 use crate::{dsp, platform};
 
 /// Treat an explicit null like a missing field. Old versions could write either.
@@ -157,7 +158,10 @@ impl Playlist {
             1..60 => format!("  ·  {minutes} min"),
             _ => format!("  ·  {} h {} min", minutes / 60, minutes % 60),
         };
-        format!("{} utw.{time}", self.songs.len())
+        match self.songs.len() {
+            1 => trf!("1 utw.{time}", "1 song{time}"),
+            n => trf!("{n} utw.{time}", "{n} songs{time}"),
+        }
     }
     pub fn contains(&self, key: &str) -> bool {
         self.songs.iter().any(|s| s.key() == key)
@@ -210,6 +214,9 @@ pub struct Library {
     pub volume: i32,
     #[serde(deserialize_with = "lenient")]
     pub look: Look,
+    /// `pl`, `en` or empty for the language of the system.
+    #[serde(deserialize_with = "lenient")]
+    pub language: String,
     /// Fields written by a newer version survive a save.
     #[serde(flatten)]
     pub other: IndexMap<String, Value>,
@@ -231,6 +238,7 @@ impl Default for Library {
             discord_enabled: false,
             volume: 75,
             look: Look::default(),
+            language: String::new(),
             other: IndexMap::new(),
         }
     }
@@ -281,7 +289,7 @@ impl Library {
             return Ok(from_linux(&value));
         }
         if !value.get("Playlists").is_some_and(Value::is_array) {
-            return Err("Nie można odczytać biblioteki.".into());
+            return Err(tr("Nie można odczytać biblioteki.", "Could not read the library.").into());
         }
         Ok((serde_json::from_value::<Library>(value).map_err(|e| e.to_string())?.check(), HashMap::new()))
     }
@@ -371,6 +379,7 @@ fn from_linux(root: &Value) -> (Library, HashMap<String, Entry>) {
             glass: number("glass", base.glass),
             ..base
         },
+        language: String::new(),
         other: IndexMap::new(),
     };
     let mut stats = HashMap::new();
@@ -507,7 +516,7 @@ pub fn open(folder: &Path) -> io::Result<Opened> {
         let Ok(text) = fs::read_to_string(&copy) else { continue };
         let Ok((library, stats)) = Library::parse(&text) else { continue };
         write_safely(&path, &serde_json::to_vec(&library)?)?;
-        return Ok(Opened { library, stats, notice: Some("Przywrócono playlisty z kopii zapasowej.") });
+        return Ok(Opened { library, stats, notice: Some(tr("Przywrócono playlisty z kopii zapasowej.", "Your playlists were restored from a backup.")) });
     }
     Ok(Opened { library: Library::default(), stats: HashMap::new(), notice: None })
 }

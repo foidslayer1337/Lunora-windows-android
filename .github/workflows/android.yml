@@ -22,6 +22,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: node tools/test/feed.cjs
+      - run: node tools/test/words.cjs
       - run: ./gradlew :app:assembleDebug
       - name: Enable emulator acceleration
         run: |

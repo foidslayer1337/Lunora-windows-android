@@ -13,6 +13,7 @@ use egui::{
 
 use crate::glass::shade;
 use crate::gpu::{Effect, Pane};
+use crate::language::tr;
 use crate::library::Look;
 
 pub const INK: Color32 = Color32::from_rgb(245, 249, 251);
@@ -454,7 +455,7 @@ pub fn icon_button(ui: &mut Ui, rect: Rect, look: IconButton) -> Response {
 
 /// The large play button. The icon changes with a small turn of size.
 pub fn play_button(ui: &mut Ui, rect: Rect, playing: bool, enabled: bool) -> Response {
-    let text = if playing { "Wstrzymaj" } else { "Odtwórz" };
+    let text = if playing { tr("Wstrzymaj", "Pause") } else { tr("Odtwórz", "Play") };
     let response = ui.interact(rect, ui.scope_id().with("Toggle"), if enabled { Sense::click() } else { Sense::hover() });
     name(ui, &response, Role::Button, "Toggle", text);
     let feel = touch(ui, &response);

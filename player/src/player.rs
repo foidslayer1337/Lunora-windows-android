@@ -5,6 +5,7 @@ use std::time::Instant;
 use crate::audio::{Engine, Event, Snapshot, Status};
 use crate::decode::Source;
 use crate::dsp::{Controls, Mix, bands};
+use crate::language::tr;
 use crate::library::{Disk, Library, Playlist, Song, Stats};
 use crate::work;
 
@@ -234,7 +235,7 @@ impl Playback {
             engine.stop();
         }
         self.snapshot = Snapshot { status: Status::Loading, position_ms: start_ms, ..Default::default() };
-        self.message = Some("Łączenie z SoundCloud…".into());
+        self.message = Some(tr("Łączenie z SoundCloud…", "Connecting to SoundCloud…").into());
         self.find(song, self.ticket, start_ms);
     }
 

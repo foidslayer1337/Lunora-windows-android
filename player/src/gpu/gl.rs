@@ -17,6 +17,8 @@ use winit::window::{Window, WindowAttributes};
 
 use super::{Backend, Batch, Clip, Globals, Rows, Shown, pixels, shader_body};
 
+use crate::language::tr;
+
 const LEVELS: usize = 6;
 
 struct Target {
@@ -115,7 +117,7 @@ layout(location = 0) out vec4 result;
 
 impl Screen {
     pub fn new(event_loop: &ActiveEventLoop, attributes: WindowAttributes) -> Result<(Window, Screen), String> {
-        let fail = |e: &dyn std::fmt::Display| format!("Nie można uruchomić grafiki: {e}");
+        let fail = |e: &dyn std::fmt::Display| trf!("Nie można uruchomić grafiki: {e}", "Could not start the graphics: {e}");
         let template = ConfigTemplateBuilder::new().with_depth_size(0).with_stencil_size(0);
         let (window, config) = DisplayBuilder::new()
             .with_window_attributes(Some(attributes))
@@ -123,14 +125,14 @@ impl Screen {
                 configs.min_by_key(|c| (c.num_samples(), !c.hardware_accelerated(), c.srgb_capable(), c.alpha_size())).expect("OpenGL config")
             })
             .map_err(|e| fail(&e))?;
-        let window = window.ok_or("Nie można otworzyć okna.")?;
+        let window = window.ok_or(tr("Nie można otworzyć okna.", "Could not open the window."))?;
         let display = config.display();
         let handle = window.window_handle().map_err(|e| fail(&e))?.as_raw();
         let versions = [ContextApi::OpenGl(Some(Version::new(3, 3))), ContextApi::Gles(Some(Version::new(3, 0)))];
         let context = versions
             .into_iter()
             .find_map(|api| unsafe { display.create_context(&config, &ContextAttributesBuilder::new().with_context_api(api).build(Some(handle))).ok() })
-            .ok_or("Karta graficzna nie obsługuje OpenGL 3.3.")?;
+            .ok_or(tr("Karta graficzna nie obsługuje OpenGL 3.3.", "The graphics card does not support OpenGL 3.3."))?;
         let surface = unsafe {
             let attributes = window.build_surface_attributes(Default::default()).map_err(|e| fail(&e))?;
             display.create_window_surface(&config, &attributes).map_err(|e| fail(&e))?

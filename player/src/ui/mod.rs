@@ -101,6 +101,14 @@ mod tests {
         }
     }
 
+    fn read(shape: &egui::Shape, texts: &mut std::collections::BTreeSet<String>) {
+        match shape {
+            egui::Shape::Text(text) => drop(texts.insert(text.galley.text().to_owned())),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| read(shape, texts)),
+            _ => {}
+        }
+    }
+
     /// Presses everything in random order. A panic in the interface would close the program.
     fn play_with_it(seed: u64) {
         unsafe { std::env::set_var("LUNORA_SILENT", "1") };
@@ -108,9 +116,9 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let mut opened = library::open(&folder).unwrap();
         for (n, length) in [0, 1, 40].into_iter().enumerate() {
-            let songs = (0..length).map(|i| library::Song { name: format!("Utwór {i}"), artist: "Kto".into(), file_path: format!("/nie/ma/{n}-{i}.mp3"), duration_ms: i * 1000, ..Default::default() });
+            let songs = (0..length).map(|i| library::Song { name: format!("Song {i}"), artist: "Kto".into(), file_path: format!("/nie/ma/{n}-{i}.mp3"), duration_ms: i * 1000, ..Default::default() });
             let missing = vec![library::Missing { key: "yt:a#0".into(), name: "x".into(), ..Default::default() }];
-            opened.library.playlists.push(library::Playlist { name: format!("Lista {n}"), songs: songs.collect(), missing, ..Default::default() });
+            opened.library.playlists.push(library::Playlist { name: format!("List {n}"), songs: songs.collect(), missing, ..Default::default() });
         }
         let (hub, inbox) = Hub::new(|| {});
         let mut app = App::new(folder.clone(), opened, hub);
@@ -120,6 +128,7 @@ mod tests {
         let mut dice = Dice(seed);
         let (mut events, mut time) = (vec![], 0.);
         let mut size = vec2(1120., 760.);
+        let mut texts = std::collections::BTreeSet::new();
         let (mut pressed, mut seen) = (0, std::collections::BTreeSet::new());
         for _ in 0..2500 {
             while let Ok(job) = inbox.try_recv() {
@@ -128,10 +137,19 @@ mod tests {
             app.tick();
             time += 0.05;
             let input = RawInput { screen_rect: Some(Rect::from_min_size(pos2(0., 0.), size)), time: Some(time), focused: true, events: std::mem::take(&mut events), ..Default::default() };
+            let english = crate::language::english();
             let mut output = ctx.run_ui(input, |ui| drop(super::draw(&mut app, ui, 1.)));
+            // A press can change the language in the middle of a frame.
+            let settled = english && crate::language::english();
+            for shape in output.shapes.iter().filter(|_| settled) {
+                read(&shape.shape, &mut texts);
+            }
             ctx.tessellate(std::mem::take(&mut output.shapes), 1.);
             output.textures_delta.clear();
             let nodes = output.platform_output.accesskit_update.map(|u| u.nodes).unwrap_or_default();
+            if settled {
+                texts.extend(nodes.iter().filter_map(|(_, n)| n.label()).map(str::to_owned));
+            }
             // Dialogs of the system and the network stay out of this.
             let avoid = ["FilesNav", "RunSearch", "FeedRefresh", "ConfirmImport", "RetryMissing", "ShareDiscord"];
             let usable: Vec<_> = nodes.iter().filter(|(_, n)| !n.is_disabled() && !n.author_id().is_some_and(|id| avoid.contains(&id))).collect();
@@ -169,10 +187,34 @@ mod tests {
                 _ => size = [vec2(1120., 760.), vec2(860., 600.), vec2(2560., 1440.), vec2(300., 200.)][dice.roll(4)],
             }
         }
+        // The sound thread has a language of its own in tests, and its only message here is about the missing files.
+        let fine = ["Język · Language", "Plik został przeniesiony lub usunięty."];
+        let polish: Vec<_> = texts.iter().filter(|t| !fine.contains(&t.as_str()) && (crate::language::only_polish(t) || t.contains(|c| "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ„".contains(c)))).collect();
+        assert!(texts.len() > 40 && polish.is_empty(), "{} English texts, Polish among them: {polish:?}", texts.len());
         assert!(pressed > 1000 && seen.len() > 30, "{pressed} presses of {seen:?}");
         app.close();
         std::thread::sleep(Duration::from_millis(50));
         let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn the_language_is_kept_and_leaves_the_library_alone() {
+        unsafe { std::env::set_var("LUNORA_SILENT", "1") };
+        let folder = std::env::temp_dir().join(format!("lunora-language-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut opened = library::open(&folder).unwrap();
+        assert_eq!(opened.library.language, "", "the system decides at first");
+        opened.library.playlists.push(library::Playlist { name: "Płasko".into(), ..Default::default() });
+        let (hub, _inbox) = Hub::new(|| {});
+        let mut app = App::new(folder.clone(), opened, hub);
+        app.set_language("en");
+        assert_eq!(crate::language::tr("Ustawienia", "Settings"), "Settings");
+        app.close();
+        // Waits for the last write to the disk.
+        drop(app);
+        let opened = library::open(&folder).unwrap();
+        assert_eq!((opened.library.language.as_str(), opened.library.playlists[0].name.as_str()), ("en", "Płasko"));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

@@ -77,7 +77,7 @@ public class PlaybackRegressionTest {
             waitFor("webQueue && !nativeToken && !audio.paused && audio.currentTime>1.8");
             assertTrue(ListeningStats.get(context).snapshot().getLong("totalMs")>=before+1200);
             js("audio.pause();document.querySelector('[data-page=statsPage]').click()");
-            waitFor("!byId('statsPage').hidden && byId('statMinutes').textContent!=='0' && byId('statTrack').textContent!=='Jeszcze tu cicho'");
+            waitFor("!byId('statsPage').hidden && byId('statMinutes').textContent!=='0' && byId('statTrack').textContent!==tr('Jeszcze tu cicho')");
         }finally{
             js("audio.pause()");
             test.runOnMainSync(activity::finish);
@@ -266,6 +266,26 @@ public class PlaybackRegressionTest {
             assertEquals("20",js("String(look.tint)").replace("\"",""));
         } finally {
             js("playlists=JSON.parse(sessionStorage.testLists||'[]');persist(false);keep('look',JSON.parse(sessionStorage.testLook||'null')||lookDefaults);copyLibrary(true)");
+            SystemClock.sleep(500);
+            test.runOnMainSync(activity::finish);
+        }
+    }
+    /** The page loads again in the chosen language, comes back to the settings and keeps the playlists. */
+    @Test public void changesLanguage() throws Exception {
+        MainActivity activity=openPlayer();
+        try {
+            waitFor("typeof showCinema==='function' && copiesReady");
+            js("window.savedTestLists=playlists;sessionStorage.testLists=JSON.stringify(playlists);playlists=[{name:'Zostaje',tracks:[]}];persist(false)");
+            for(String[] step:new String[][]{{"pl","Ustawienia","Szukaj"},{"en","Settings","Search"},{"","Settings","Search"}}) {
+                js("window.staleDocument=true;document.querySelector('[data-language=\""+step[0]+"\"]').click()");
+                waitFor("!window.staleDocument && typeof showCinema==='function' && copiesReady && !byId('settingsPage').hidden");
+                assertEquals("\""+step[1]+"\"",js("byId('settingsHeading').textContent"));
+                assertEquals("\""+step[2]+"\"",js("document.querySelector('[data-page=searchPage]').textContent.trim()"));
+                assertEquals("\""+step[0]+"\"",js("language"));
+                assertEquals("\"Zostaje\"",js("playlists[0].name"));
+            }
+        } finally {
+            js("playlists=JSON.parse(sessionStorage.testLists||'[]');persist(false);keep('language','');copyLibrary(true)");
             SystemClock.sleep(500);
             test.runOnMainSync(activity::finish);
         }

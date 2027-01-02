@@ -113,7 +113,7 @@ pub fn read(key: &str, cloud: &SoundCloud) -> Result<List, String> {
             let (title, tracks) = cloud.set(url.split('?').next().unwrap_or(&url))?;
             let mut rows = Rows::default();
             for (id, name) in tracks.into_iter().filter(|t| is_track_id(&t.0)) {
-                let name = if name.is_empty() { format!("Nagranie {id}") } else { name };
+                let name = if name.is_empty() { trf!("Nagranie {id}", "Recording {id}") } else { name };
                 rows.add(format!("sc:{id}"), &name, "SoundCloud");
             }
             Some((title, rows.list))
@@ -122,7 +122,7 @@ pub fn read(key: &str, cloud: &SoundCloud) -> Result<List, String> {
     };
     match list {
         Some((title, rows)) if !rows.is_empty() => Ok((if title.is_empty() { name.to_owned() } else { title }, rows)),
-        _ => Err(format!("{name} nie zwrócił publicznej playlisty. Sprawdź link i dostęp do niej.")),
+        _ => Err(trf!("{name} nie zwrócił publicznej playlisty. Sprawdź link i dostęp do niej.", "{name} did not return a public playlist. Check the link and who can see it.")),
     }
 }
 

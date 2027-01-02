@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use regex_lite::Regex;
 use serde_json::Value;
 
+use crate::language::tr;
 use crate::library::{Song, escape};
 use crate::net::{self, Error};
 use crate::stream::Hls;
@@ -152,7 +153,7 @@ impl SoundCloud {
                 return Ok(client.clone());
             }
         }
-        Err("SoundCloud zmienił dostęp do katalogu. Potrzebna jest nowa wersja Lunory.".into())
+        Err(tr("SoundCloud zmienił dostęp do katalogu. Potrzebna jest nowa wersja Lunory.", "SoundCloud changed access to its catalog. A new version of Lunora is needed.").into())
     }
 
     fn call(&self, address: &str) -> Result<Value, String> {
@@ -165,11 +166,11 @@ impl SoundCloud {
             match net::json(&format!("{address}{separator}client_id={client}")) {
                 Err(Error::Status(401 | 403)) if attempt == 0 => client = self.renew(&client)?,
                 Err(Error::Offline | Error::Status(429 | 500..)) if attempt < 2 => std::thread::sleep(Duration::from_millis(400 << attempt)),
-                Err(Error::Status(404)) => return Err("SoundCloud nie udostępnia już tego nagrania.".into()),
+                Err(Error::Status(404)) => return Err(tr("SoundCloud nie udostępnia już tego nagrania.", "SoundCloud no longer offers this recording.").into()),
                 other => return Ok(other?),
             }
         }
-        Err("SoundCloud nie udostępnił wyniku. Spróbuj ponownie.".into())
+        Err(tr("SoundCloud nie udostępnił wyniku. Spróbuj ponownie.", "SoundCloud did not return a result. Try again.").into())
     }
 
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Song>, String> {
@@ -211,7 +212,7 @@ impl SoundCloud {
 
     pub fn stream(&self, id: &str, saver: bool) -> Result<Stream, String> {
         if !is_track_id(id) {
-            return Err("Błędny identyfikator nagrania.".into());
+            return Err(tr("Błędny identyfikator nagrania.", "Invalid recording ID.").into());
         }
         let key = format!("{id}{saver}");
         if let Some((stream, until)) = self.streams.lock().unwrap().get(&key)
@@ -221,12 +222,12 @@ impl SoundCloud {
         }
         let info = self.call(&format!("{API}/tracks/{id}"))?;
         let pass = text(&info, "track_authorization");
-        let mut problem = "SoundCloud nie udostępnia tego nagrania do odtwarzania.".to_owned();
+        let mut problem = tr("SoundCloud nie udostępnia tego nagrania do odtwarzania.", "SoundCloud does not offer this recording for playback.").to_owned();
         for (address, rate, preview) in formats(&info, saver) {
             let found = self.call(&format!("{address}?track_authorization={pass}")).and_then(|reply| Ok(Hls::load(text(&reply, "url"), saver)?));
             match found {
                 Ok(hls) => {
-                    let label = format!("SoundCloud · {} · {rate} kb/s{}", hls.codec, if preview { " · fragment" } else { "" });
+                    let label = format!("SoundCloud · {} · {rate} kb/s{}", hls.codec, if preview { tr(" · fragment", " · preview") } else { "" });
                     let stream = Stream { hls: Arc::new(hls), label };
                     let mut streams = self.streams.lock().unwrap();
                     streams.retain(|_, (_, until)| *until > Instant::now());

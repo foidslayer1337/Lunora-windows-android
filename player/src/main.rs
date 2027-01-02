@@ -1,6 +1,8 @@
 //! Lunora, a music player for Windows and Linux.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[macro_use]
+mod language;
 mod app;
 mod audio;
 mod covers;
@@ -81,7 +83,8 @@ struct Lunora {
 impl Lunora {
     fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<Running, String> {
         let folder = self.folder.clone();
-        let opened = library::open(&folder).map_err(|e| format!("Nie udało się odczytać biblioteki. Plik został na swoim miejscu.\n{e}"))?;
+        let opened = library::open(&folder).map_err(|e| trf!("Nie udało się odczytać biblioteki. Plik został na swoim miejscu.\n{e}", "Could not read the library. The file was left in place.\n{e}"))?;
+        language::choose(&opened.library.language);
         let attributes = Window::default_attributes()
             .with_title("Lunora")
             .with_visible(false)
@@ -419,6 +422,7 @@ fn main() {
         return;
     }
     let files = std::env::args_os().skip(1).map(PathBuf::from).filter(|p| p.exists()).map(|p| std::path::absolute(&p).unwrap_or(p)).collect::<Vec<_>>();
+    language::choose("");
     let folder = platform::data_folder();
     if !platform::first(&folder, &files) {
         return;
@@ -431,7 +435,7 @@ fn main() {
     }));
     let event_loop = match EventLoop::<Wake>::with_user_event().build() {
         Ok(event_loop) => event_loop,
-        Err(e) => return platform::alert(&format!("Nie można otworzyć okna: {e}")),
+        Err(e) => return platform::alert(&trf!("Nie można otworzyć okna: {e}", "Could not open the window: {e}")),
     };
     let mut lunora = Lunora { folder, proxy: event_loop.create_proxy(), files, running: None, failure: None };
     let result = event_loop.run_app(&mut lunora);

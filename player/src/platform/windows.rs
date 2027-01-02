@@ -9,6 +9,7 @@ use windows::Media::{
 use windows::Storage::StorageFile;
 use windows::Storage::Streams::RandomAccessStreamReference;
 use windows::Win32::Foundation::HWND;
+use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
 use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -20,6 +21,7 @@ use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
 use super::{Command, Commands, Playing, font_file};
+use crate::language::tr;
 use crate::work;
 
 pub fn data_folder() -> PathBuf {
@@ -30,6 +32,12 @@ pub fn data_folder() -> PathBuf {
 pub fn stamp() -> String {
     let t = unsafe { GetLocalTime() };
     format!("{:04}{:02}{:02}-{:02}{:02}{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+}
+
+/// The language Windows itself uses, as `pl-PL`.
+pub fn language() -> String {
+    // The lower ten bits of the number name the language. 0x15 is Polish.
+    if unsafe { GetUserDefaultUILanguage() } & 0x3ff == 0x15 { "pl".into() } else { "en".into() }
 }
 
 pub(crate) fn handle(window: &Window) -> HWND {
@@ -91,9 +99,10 @@ pub fn pick_files(window: &Window, done: impl FnOnce(Result<Vec<PathBuf>, String
                 let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)?;
                 let kinds: Vec<String> = crate::decode::EXTENSIONS.iter().map(|e| format!("*.{e}")).collect();
                 let kinds = HSTRING::from(kinds.join(";"));
+                let (audio, all) = (HSTRING::from(tr("Pliki audio", "Audio files")), HSTRING::from(tr("Wszystkie pliki", "All files")));
                 let filters = [
-                    COMDLG_FILTERSPEC { pszName: w!("Pliki audio"), pszSpec: PCWSTR(kinds.as_ptr()) },
-                    COMDLG_FILTERSPEC { pszName: w!("Wszystkie pliki"), pszSpec: w!("*.*") },
+                    COMDLG_FILTERSPEC { pszName: PCWSTR(audio.as_ptr()), pszSpec: PCWSTR(kinds.as_ptr()) },
+                    COMDLG_FILTERSPEC { pszName: PCWSTR(all.as_ptr()), pszSpec: w!("*.*") },
                 ];
                 dialog.SetFileTypes(&filters)?;
                 dialog.SetOptions(dialog.GetOptions()? | FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM)?;
@@ -111,7 +120,7 @@ pub fn pick_files(window: &Window, done: impl FnOnce(Result<Vec<PathBuf>, String
                 Ok(files)
             }
         };
-        done(ask().map_err(|_| "Nie można otworzyć okna wyboru plików.".into()));
+        done(ask().map_err(|_| tr("Nie można otworzyć okna wyboru plików.", "Could not open the file picker.").into()));
     });
 }
 

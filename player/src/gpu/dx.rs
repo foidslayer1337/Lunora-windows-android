@@ -78,7 +78,7 @@ fn device(kind: D3D_DRIVER_TYPE) -> Win<(ID3D11Device, ID3D11DeviceContext)> {
 
 impl Screen {
     pub fn new(event_loop: &ActiveEventLoop, attributes: WindowAttributes) -> Result<(Window, Screen), String> {
-        let window = event_loop.create_window(attributes).map_err(|e| format!("Nie można otworzyć okna: {e}"))?;
+        let window = event_loop.create_window(attributes).map_err(|e| trf!("Nie można otworzyć okna: {e}", "Could not open the window: {e}"))?;
         let screen = Screen::on(&window)?;
         Ok((window, screen))
     }
@@ -86,7 +86,7 @@ impl Screen {
     /// Start drawing in a window. Also used after the graphics card was reset.
     pub fn on(window: &Window) -> Result<Screen, String> {
         let size = window.inner_size();
-        Screen::connect(window, [size.width.max(1), size.height.max(1)]).map_err(|e| format!("Nie można uruchomić grafiki: {}", e.message()))
+        Screen::connect(window, [size.width.max(1), size.height.max(1)]).map_err(|e| trf!("Nie można uruchomić grafiki: {}", "Could not start the graphics: {}", e.message()))
     }
 
     fn connect(window: &Window, size: [u32; 2]) -> Win<Screen> {

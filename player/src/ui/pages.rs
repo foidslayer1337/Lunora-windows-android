@@ -5,7 +5,9 @@ use crate::app::{Act, App, Dialog, Item, Page, Place, Then};
 use crate::covers::Covers;
 use crate::gpu::Pane;
 use crate::import;
+use crate::language::{show, tr};
 use crate::library::{Song, clock};
+use crate::local::artist;
 use crate::player::Playback;
 
 /// Space under the last row, so the floating player never covers it.
@@ -94,7 +96,7 @@ fn row(ui: &mut Ui, rect: Rect, at: usize, song: &Song, place: Place, current: b
     let id = ui.scope_id().with(("row", at, song.key()));
     let response = ui.interact(rect, id, Sense::click());
     let playing = current && wanted;
-    response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, current, format!("{}, {}", song.name, song.artist)));
+    response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, current, format!("{}, {}", song.name, artist(&song.artist))));
     ui.ctx().accesskit_node_builder(response.id, |node| node.set_author_id("Song"));
     let play = Rect::from_min_size(rect.min + vec2(6., 5.), vec2(44., 44.));
     let more = Rect::from_min_size(pos2(rect.right() - 42., rect.center().y - 18.), vec2(36., 36.));
@@ -108,7 +110,7 @@ fn row(ui: &mut Ui, rect: Rect, at: usize, song: &Song, place: Place, current: b
     }
     // The cover is also the play button.
     let button = ui.interact(play, id.with("play"), Sense::click());
-    name(ui, &button, Role::Button, "RowPlay", &if playing { "Wstrzymaj odtwarzanie".to_owned() } else { format!("Odtwórz {}", song.name) });
+    name(ui, &button, Role::Button, "RowPlay", &if playing { tr("Wstrzymaj odtwarzanie", "Pause playback").to_owned() } else { trf!("Odtwórz {}", "Play {}", song.name) });
     let button = button.on_hover_cursor(CursorIcon::PointingHand);
     picture(ui, play, 11., covers.get(&song.image, 96), 0.);
     let veil = if current || song.image.is_empty() { 1. } else { hover };
@@ -123,9 +125,9 @@ fn row(ui: &mut Ui, rect: Rect, at: usize, song: &Song, place: Place, current: b
     let left = play.right() + 13.;
     let width = more.left() - 22. - time.x - left;
     line(ui, pos2(left, rect.center().y - 1.), Align2::LEFT_BOTTOM, &song.name, font(14.5, Weight::Semi), if current { skin.mint } else { INK }, width);
-    line(ui, pos2(left, rect.center().y + 2.), Align2::LEFT_TOP, &song.artist, font(13., Weight::Plain), MUTED, width);
+    line(ui, pos2(left, rect.center().y + 2.), Align2::LEFT_TOP, artist(&song.artist), font(13., Weight::Plain), MUTED, width);
     let mut child = ui.new_child(UiBuilder::new().max_rect(more).id_salt(id));
-    let options = icon_button(&mut child, more, IconButton { icon: icon::MORE, id: "RowOptions", text: "Opcje utworu", size: 17., stroke: 0., enabled: true });
+    let options = icon_button(&mut child, more, IconButton { icon: icon::MORE, id: "RowOptions", text: tr("Opcje utworu", "Song options"), size: 17., stroke: 0., enabled: true });
 
     let keyboard = response.clicked() && !response.clicked_by(egui::PointerButton::Primary);
     if button.clicked() || response.double_clicked() || keyboard {
@@ -135,13 +137,13 @@ fn row(ui: &mut Ui, rect: Rect, at: usize, song: &Song, place: Place, current: b
         let point = if options.clicked() { more.left_bottom() + vec2(-150., 4.) } else { ui.input(|i| i.pointer.interact_pos()).unwrap_or(more.min) };
         let item = |text: &str, act: Option<Act>| Item { text: text.into(), act };
         let mut items = vec![
-            item(if playing { "Wstrzymaj" } else { "Odtwórz" }, Some(Act::Play(place, at))),
-            item("Dodaj do playlisty", Some(Act::Choose(song.clone()))),
+            item(if playing { tr("Wstrzymaj", "Pause") } else { tr("Odtwórz", "Play") }, Some(Act::Play(place, at))),
+            item(tr("Dodaj do playlisty", "Add to playlist"), Some(Act::Choose(song.clone()))),
         ];
         if let Place::Playlist(uid) = place {
-            items.push(item("Przesuń wyżej", (at > 0).then_some(Act::Move(uid, at, -1))));
-            items.push(item("Przesuń niżej", (at + 1 < count).then_some(Act::Move(uid, at, 1))));
-            items.push(item("Usuń z playlisty", Some(Act::Remove(uid, at))));
+            items.push(item(tr("Przesuń wyżej", "Move up"), (at > 0).then_some(Act::Move(uid, at, -1))));
+            items.push(item(tr("Przesuń niżej", "Move down"), (at + 1 < count).then_some(Act::Move(uid, at, 1))));
+            items.push(item(tr("Usuń z playlisty", "Remove from playlist"), Some(Act::Remove(uid, at))));
         }
         acts.push(Act::Menu(point, items));
     }
@@ -171,21 +173,21 @@ fn search(app: &mut App, ui: &mut Ui) {
     let right = |offset: f32, w: f32| Rect::from_min_size(pos2(top.x + width - offset - w, top.y + 2.), vec2(w, 34.));
     let has_songs = app.library.playlists.iter().any(|p| !p.songs.is_empty());
     if app.home && has_songs {
-        let look = button("Odśwież", "FeedRefresh").height(34.).enabled(!app.feed_busy);
+        let look = button(tr("Odśwież", "Refresh"), "FeedRefresh").height(34.).enabled(!app.feed_busy);
         let w = look.width(ui);
         if look.at(ui, right(0., w)).clicked() {
             app.go_home(true);
         }
     } else if !app.home {
-        let look = button("Dla Ciebie", "FeedBack").height(34.);
+        let look = button(tr("Dla Ciebie", "For You"), "FeedBack").height(34.);
         let w = look.width(ui);
         if look.at(ui, right(0., w)).clicked() {
             app.leave_results();
         }
         line(ui, pos2(top.x + width - w - 16., top.y + 19.), Align2::RIGHT_CENTER, &app.results.len().to_string(), font(12.5, Weight::Plain), MUTED, 80.);
     }
-    let title = heading(ui, &app.heading);
-    name(ui, &title, Role::Label, "SearchHeading", &app.heading);
+    let title = heading(ui, show(app.heading));
+    name(ui, &title, Role::Label, "SearchHeading", show(app.heading));
     if app.home && !app.feed_note.is_empty() {
         let note = app.feed_note.clone();
         line(ui, ui.cursor().min + vec2(1., 2.), Align2::LEFT_TOP, &note, font(13., Weight::Plain), MUTED, width - 130.);
@@ -194,10 +196,10 @@ fn search(app: &mut App, ui: &mut Ui) {
     ui.add_space(14.);
 
     let start = ui.cursor().min;
-    let run = button("Szukaj", "RunSearch").kind(Kind::Primary).height(44.).enabled(!app.query.trim().is_empty());
+    let run = button(tr("Szukaj", "Search"), "RunSearch").kind(Kind::Primary).height(44.).enabled(!app.query.trim().is_empty());
     let run_width = run.width(ui).max(96.);
     let place = Rect::from_min_size(start, vec2(width - run_width - 9., 44.));
-    let look = Field { id: "Query", label: "Artysta, utwór lub link do playlisty", hint: "Utwór, wykonawca lub link do playlisty", limit: 2048, lead: Some(icon::SEARCH) };
+    let look = Field { id: "Query", label: tr("Artysta, utwór lub link do playlisty", "Artist, song or playlist link"), hint: tr("Utwór, wykonawca lub link do playlisty", "Song, artist or playlist link"), limit: 2048, lead: Some(icon::SEARCH) };
     let had = !app.query.is_empty();
     let query = field(ui, place, &mut app.query, look);
     if std::mem::take(&mut app.focus_query) {
@@ -217,8 +219,8 @@ fn search(app: &mut App, ui: &mut Ui) {
     if app.home && !has_songs {
         ui.set_width(width);
         panel(ui, 20., |ui| {
-            title_row(ui, "Twój pierwszy miks", |ui, rect| {
-                let text = if app.library.playlists.is_empty() { "Utwórz playlistę" } else { "Biblioteka" };
+            title_row(ui, tr("Twój pierwszy miks", "Your first mix"), |ui, rect| {
+                let text = if app.library.playlists.is_empty() { tr("Utwórz playlistę", "Create a playlist") } else { tr("Biblioteka", "Library") };
                 let look = button(text, "StartLibrary").kind(Kind::Primary);
                 let w = look.width(ui);
                 if look.at(ui, Rect::from_min_size(pos2(rect.right() - w, rect.top()), vec2(w, 36.))).clicked() {
@@ -226,7 +228,7 @@ fn search(app: &mut App, ui: &mut Ui) {
                 }
             });
             ui.add_space(6.);
-            words(ui, "Dodaj utwory do playlisty, żeby odkrywać podobną muzykę.", 14., Weight::Plain, MUTED);
+            words(ui, tr("Dodaj utwory do playlisty, żeby odkrywać podobną muzykę.", "Add songs to a playlist to discover similar music."), 14., Weight::Plain, MUTED);
         });
         return;
     }
@@ -242,24 +244,24 @@ fn title_row(ui: &mut Ui, text: &str, add: impl FnOnce(&mut Ui, Rect)) {
 }
 
 fn ask_new(app: &mut App) {
-    app.ask(Dialog::Prompt { title: "Nowa playlista", hint: "Nazwa playlisty", text: String::new(), then: Then::NewList(None) });
+    app.ask(Dialog::Prompt { title: tr("Nowa playlista", "New playlist"), hint: tr("Nazwa playlisty", "Playlist name"), text: String::new(), then: Then::NewList(None) });
 }
 
 fn shelf(app: &mut App, ui: &mut Ui) {
     ui.add_space(22.);
-    heading(ui, "Biblioteka");
+    heading(ui, tr("Biblioteka", "Library"));
     ui.add_space(14.);
     wrap(ui, 8., |ui| {
-        if button("Nowa playlista", "NewList").kind(Kind::Primary).show(ui).clicked() {
+        if button(tr("Nowa playlista", "New playlist"), "NewList").kind(Kind::Primary).show(ui).clicked() {
             ask_new(app);
         }
-        if button("Importuj playlistę", "OpenImport").show(ui).clicked() {
-            if app.import.is_some() { app.say("Import już trwa.") } else { app.ask(Dialog::Import { link: String::new() }) }
+        if button(tr("Importuj playlistę", "Import playlist"), "OpenImport").show(ui).clicked() {
+            if app.import.is_some() { app.say(tr("Import już trwa.", "An import is already running.")) } else { app.ask(Dialog::Import { link: String::new() }) }
         }
     });
     ui.add_space(10.);
     if app.library.playlists.is_empty() {
-        words(ui, "Brak zapisanych playlist", 14., Weight::Plain, MUTED);
+        words(ui, tr("Brak zapisanych playlist", "No saved playlists"), 14., Weight::Plain, MUTED);
         return;
     }
     let mut acts = vec![];
@@ -280,7 +282,7 @@ fn shelf(app: &mut App, ui: &mut Ui) {
             }
             let rect = Rect::from_min_size(origin + vec2(x * cell.x, y * height), vec2(art + 16., height - 8.));
             let response = ui.interact(rect, ui.scope_id().with(("card", list.uid)), Sense::click());
-            name(ui, &response, Role::Button, "PlaylistCard", &format!("Otwórz playlistę {}", list.name));
+            name(ui, &response, Role::Button, "PlaylistCard", &trf!("Otwórz playlistę {}", "Open playlist {}", list.name));
             let hover = ease(ui.ctx(), response.id.with("hover"), response.hovered() || response.has_focus());
             let press = spring(ui.ctx(), response.id.with("press"), response.is_pointer_button_down_on() as u8 as f32, 28., 0.5).0;
             if hover > 0.01 {
@@ -303,14 +305,14 @@ fn shelf(app: &mut App, ui: &mut Ui) {
             }
             if response.secondary_clicked() {
                 let point = ui.input(|i| i.pointer.interact_pos()).unwrap_or(rect.center());
-                let rename = Dialog::Prompt { title: "Zmień nazwę", hint: "Nazwa playlisty", text: list.name.clone(), then: Then::Rename(list.uid) };
+                let rename = Dialog::Prompt { title: tr("Zmień nazwę", "Rename"), hint: tr("Nazwa playlisty", "Playlist name"), text: list.name.clone(), then: Then::Rename(list.uid) };
                 acts.push(Act::Menu(
                     point,
                     vec![
-                        Item { text: "Otwórz".into(), act: Some(Act::Open(list.uid)) },
-                        Item { text: "Odtwórz".into(), act: (!list.songs.is_empty()).then_some(Act::Play(Place::Playlist(list.uid), 0)) },
-                        Item { text: "Zmień nazwę".into(), act: Some(Act::Ask(rename)) },
-                        Item { text: "Usuń playlistę".into(), act: Some(Act::Ask(Dialog::Remove { uid: list.uid, name: list.name.clone() })) },
+                        Item { text: tr("Otwórz", "Open").into(), act: Some(Act::Open(list.uid)) },
+                        Item { text: tr("Odtwórz", "Play").into(), act: (!list.songs.is_empty()).then_some(Act::Play(Place::Playlist(list.uid), 0)) },
+                        Item { text: tr("Zmień nazwę", "Rename").into(), act: Some(Act::Ask(rename)) },
+                        Item { text: tr("Usuń playlistę", "Delete playlist").into(), act: Some(Act::Ask(Dialog::Remove { uid: list.uid, name: list.name.clone() })) },
                     ],
                 ));
             }
@@ -332,7 +334,7 @@ fn playlist(app: &mut App, ui: &mut Ui, uid: u64) {
     ui.add_space(22.);
     let top = ui.cursor().min;
     let back = Rect::from_min_size(top + vec2(-6., 0.), vec2(38., 38.));
-    if icon_button(ui, back, IconButton { icon: icon::BACK, id: "BackShelf", text: "Playlisty", size: 15., stroke: 2., enabled: true }).clicked() {
+    if icon_button(ui, back, IconButton { icon: icon::BACK, id: "BackShelf", text: tr("Playlisty", "Playlists"), size: 15., stroke: 2., enabled: true }).clicked() {
         app.open_tab(Page::Library);
     }
     let width = ui.available_width();
@@ -341,29 +343,29 @@ fn playlist(app: &mut App, ui: &mut Ui, uid: u64) {
     ui.add_space(50.);
     wrap(ui, 8., |ui| {
         let playing = app.player.owner == Some(uid) && app.player.wanted;
-        if button(if playing { "Wstrzymaj" } else { "Odtwórz" }, "PlayList").kind(Kind::Primary).lead(if playing { icon::PAUSE } else { icon::PLAY }).enabled(count > 0).show(ui).clicked() {
+        if button(if playing { tr("Wstrzymaj", "Pause") } else { tr("Odtwórz", "Play") }, "PlayList").kind(Kind::Primary).lead(if playing { icon::PAUSE } else { icon::PLAY }).enabled(count > 0).show(ui).clicked() {
             if app.player.owner == Some(uid) && app.player.current.is_some() {
                 app.toggle();
             } else {
                 app.act(Act::Play(Place::Playlist(uid), if shuffle { crate::discovery::now() as usize % count.max(1) } else { 0 }));
             }
         }
-        if button("Losowo", "Shuffle").primary(shuffle).enabled(count > 1).show(ui).clicked() {
+        if button(tr("Losowo", "Shuffle"), "Shuffle").primary(shuffle).enabled(count > 1).show(ui).clicked() {
             app.set_shuffle(uid, !shuffle);
         }
-        if button("Zmień nazwę", "RenameList").show(ui).clicked() {
-            app.ask(Dialog::Prompt { title: "Zmień nazwę", hint: "Nazwa playlisty", text: title.clone(), then: Then::Rename(uid) });
+        if button(tr("Zmień nazwę", "Rename"), "RenameList").show(ui).clicked() {
+            app.ask(Dialog::Prompt { title: tr("Zmień nazwę", "Rename"), hint: tr("Nazwa playlisty", "Playlist name"), text: title.clone(), then: Then::Rename(uid) });
         }
-        if button("Dodaj grany utwór", "SaveCurrentButton").enabled(app.player.current.is_some()).show(ui).clicked()
+        if button(tr("Dodaj grany utwór", "Add current song"), "SaveCurrentButton").enabled(app.player.current.is_some()).show(ui).clicked()
             && let Some(song) = app.player.current.clone()
         {
             app.add(song, uid);
         }
         if !missing.is_empty() && app.import.is_none() {
-            if button("Ponów brakujące", "RetryMissing").show(ui).clicked() {
+            if button(tr("Ponów brakujące", "Retry missing"), "RetryMissing").show(ui).clicked() {
                 app.import_list(link, true);
             }
-            let text = format!("Bez dopasowania ({})", missing.len());
+            let text = trf!("Bez dopasowania ({})", "Not matched ({})", missing.len());
             if button(&text, "MissPanel").primary(app.show_missing).show(ui).clicked() {
                 app.show_missing = !app.show_missing;
             }
@@ -389,14 +391,14 @@ fn playlist(app: &mut App, ui: &mut Ui, uid: u64) {
         ui.add_space(10.);
     }
     if count == 0 {
-        words(ui, if app.import.is_some() { "Dopasowuję utwory…" } else { "Playlista jest pusta" }, 14., Weight::Plain, MUTED);
+        words(ui, if app.import.is_some() { tr("Dopasowuję utwory…", "Matching songs…") } else { tr("Playlista jest pusta", "This playlist is empty") }, 14., Weight::Plain, MUTED);
         return;
     }
     show_rows(app, ui, Place::Playlist(uid));
 }
 
 fn player(app: &mut App, ui: &mut Ui) {
-    heading(ui, "Odtwarzacz");
+    heading(ui, tr("Odtwarzacz", "Player"));
     ui.add_space(16.);
     let song = app.player.current.clone();
     panel(ui, 18., |ui| {
@@ -406,10 +408,10 @@ fn player(app: &mut App, ui: &mut Ui) {
         picture(ui, art, 20., cover, 0.3);
         pane(ui, art, Pane { radius: 20., film: 0., rim: 0.4, glow: 0.06, ..Default::default() });
         let (left, width) = (art.right() + 20., ui.available_width() - 124.);
-        let (title, artist) = song.as_ref().map_or(("Wybierz utwór", ""), |s| (&s.name, &s.artist));
+        let (title, artist) = song.as_ref().map_or((tr("Wybierz utwór", "Choose a song"), ""), |s| (s.name.as_str(), artist(&s.artist)));
         line(ui, pos2(left, start.y + 4.), Align2::LEFT_TOP, title, font(23., Weight::Semi), INK, width);
         line(ui, pos2(left, start.y + 35.), Align2::LEFT_TOP, artist, font(14.5, Weight::Plain), MUTED, width);
-        let add = button("Dodaj do playlisty", "AddCurrentButton").enabled(song.is_some());
+        let add = button(tr("Dodaj do playlisty", "Add to playlist"), "AddCurrentButton").enabled(song.is_some());
         let place = Rect::from_min_size(pos2(left, start.y + 66.), vec2(add.width(ui), 36.));
         if add.at(ui, place).clicked()
             && let Some(song) = song.clone()
@@ -422,14 +424,13 @@ fn player(app: &mut App, ui: &mut Ui) {
     panel(ui, 20., |ui| equaliser(app, ui));
 }
 
-const CLASSIC: [&str; 6] = ["60 Hz", "150 Hz", "400 Hz", "1 kHz", "2,4 kHz", "15 kHz"];
 const STUDIO: [&str; 10] = ["31 Hz", "63 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz"];
 
 fn equaliser(app: &mut App, ui: &mut Ui) {
     let skin = Skin::of(ui.ctx());
-    title_row(ui, "Korektor dźwięku", |ui, rect| {
+    title_row(ui, tr("Korektor dźwięku", "Equalizer"), |ui, rect| {
         let mut child = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_size(rect.right_top() - vec2(48., -4.), vec2(48., 28.))));
-        if switch(&mut child, app.library.eq, "EqOn", "Korektor dźwięku") {
+        if switch(&mut child, app.library.eq, "EqOn", tr("Korektor dźwięku", "Equalizer")) {
             app.library.eq = !app.library.eq;
             app.player.tune(&app.library);
             app.save();
@@ -438,7 +439,7 @@ fn equaliser(app: &mut App, ui: &mut Ui) {
     ui.add_space(8.);
     let studio = app.library.studio;
     wrap(ui, 7., |ui| {
-        for (text, id, mode) in [("Klasyczny", "ClassicMode", false), ("Studio C", "StudioMode", true)] {
+        for (text, id, mode) in [(tr("Klasyczny", "Classic"), "ClassicMode", false), ("Studio C", "StudioMode", true)] {
             if button(text, id).height(33.).primary(studio == mode).show(ui).clicked() {
                 (app.library.studio, app.library.eq, app.band) = (mode, true, 0);
                 app.preset.clear();
@@ -453,13 +454,14 @@ fn equaliser(app: &mut App, ui: &mut Ui) {
     note(
         ui,
         if studio {
-            "10 niezależnych pasm · Wzorzec C łagodzi górę i podkreśla wyższy bas. Wyzeruj ustawia wszystkie pasma na 0 dB."
+            tr("10 niezależnych pasm · Wzorzec C łagodzi górę i podkreśla wyższy bas. Wyzeruj ustawia wszystkie pasma na 0 dB.", "10 separate bands · Reference C softens the treble and lifts the upper bass. Reset sets every band to 0 dB.")
         } else {
-            "6 pasm · Wybierz Studio C, żeby porównać brzmienie. Oba tryby pamiętają własne ustawienia."
+            tr("6 pasm · Wybierz Studio C, żeby porównać brzmienie. Oba tryby pamiętają własne ustawienia.", "6 bands · Choose Studio C to compare the sound. Each mode remembers its own settings.")
         },
     );
     ui.add_space(12.);
-    let names: &[&str] = if studio { &STUDIO } else { &CLASSIC };
+    let classic = ["60 Hz", "150 Hz", "400 Hz", "1 kHz", tr("2,4 kHz", "2.4 kHz"), "15 kHz"];
+    let names: &[&str] = if studio { &STUDIO } else { &classic };
     let presets: Vec<(String, Vec<f64>)> = app
         .built_in()
         .into_iter()
@@ -485,7 +487,7 @@ fn equaliser(app: &mut App, ui: &mut Ui) {
     let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 196.), Sense::hover());
     let canvas = Rect::from_min_max(area.min + vec2(0., 20.), area.max - vec2(0., 22.));
     let response = ui.interact(canvas, ui.scope_id().with("curve"), if app.library.eq { Sense::click_and_drag() } else { Sense::hover() });
-    name(ui, &response, Role::Slider, "EqCanvas", "Pasmo korektora. Strzałki w lewo i w prawo wybierają pasmo, w górę i w dół zmieniają poziom.");
+    name(ui, &response, Role::Slider, "EqCanvas", tr("Pasmo korektora. Strzałki w lewo i w prawo wybierają pasmo, w górę i w dół zmieniają poziom.", "Equalizer band. Left and right arrows choose a band, up and down arrows change its level."));
     let x = |band: usize| canvas.left() + canvas.width() * (band as f32 + 0.5) / count as f32;
     let y = |gain: f64| canvas.top() + 8. + ((range - gain) / (2. * range)) as f32 * (canvas.height() - 16.);
     let mut gains = app.library.active_gains().to_vec();
@@ -549,23 +551,26 @@ fn equaliser(app: &mut App, ui: &mut Ui) {
     let edge = |text: String, at: egui::Pos2, align| line(ui, at, align, &text, font(11.5, Weight::Plain), MUTED, 60.);
     edge(format!("+{range} dB"), area.left_top(), Align2::LEFT_TOP);
     let value = if response.has_focus() || response.dragged() {
-        format!("{} · {:+} dB", names[app.band], gains[app.band]).replace("+0 dB", "0 dB").replace('.', ",")
+        {
+        let gain = format!("{:+} dB", gains[app.band]).replace("+0 dB", "0 dB").replace('.', tr(",", "."));
+        format!("{} · {gain}", names[app.band])
+    }
     } else if !app.preset.is_empty() && active.is_some() {
         app.preset.clone()
     } else {
-        active.unwrap_or_else(|| "Ręcznie".into())
+        active.unwrap_or_else(|| tr("Ręcznie", "Custom").into())
     };
     line(ui, area.right_top(), Align2::RIGHT_TOP, &value, font(13.5, Weight::Semi), skin.mint, 260.);
     ui.add_space(14.);
     title_row(ui, "", |ui, rect| {
-        let save = button("Zapisz preset", "SavePreset").lead(icon::PLUS);
+        let save = button(tr("Zapisz preset", "Save preset"), "SavePreset").lead(icon::PLUS);
         if save.width(ui) > 0. {
             let w = save.width(ui);
             if save.at(ui, Rect::from_min_size(rect.min, vec2(w, 36.))).clicked() {
-                app.ask(Dialog::Prompt { title: "Zapisz preset", hint: "Nazwa ustawienia", text: String::new(), then: Then::Preset });
+                app.ask(Dialog::Prompt { title: tr("Zapisz preset", "Save preset"), hint: tr("Nazwa ustawienia", "Preset name"), text: String::new(), then: Then::Preset });
             }
         }
-        let reset = button("Wyzeruj", "ResetEqButton").kind(Kind::Quiet);
+        let reset = button(tr("Wyzeruj", "Reset"), "ResetEqButton").kind(Kind::Quiet);
         let w = reset.width(ui);
         if reset.at(ui, Rect::from_min_size(pos2(rect.right() - w, rect.top()), vec2(w, 36.))).clicked() {
             app.preset.clear();
@@ -576,11 +581,11 @@ fn equaliser(app: &mut App, ui: &mut Ui) {
 
 fn stats(app: &mut App, ui: &mut Ui) {
     let skin = Skin::of(ui.ctx());
-    heading(ui, "Statystyki");
+    heading(ui, tr("Statystyki", "Stats"));
     ui.add_space(16.);
     let total = app.stats.total;
     panel(ui, 22., |ui| {
-        words(ui, "Czas słuchania", 13., Weight::Plain, MUTED);
+        words(ui, tr("Czas słuchania", "Listening time"), 13., Weight::Plain, MUTED);
         let minutes = if total > 0 && total < 60000 {
             "<1".into()
         } else {
@@ -588,7 +593,7 @@ fn stats(app: &mut App, ui: &mut Ui) {
             let mut text = String::new();
             for (i, c) in digits.chars().enumerate() {
                 if i > 0 && (digits.len() - i) % 3 == 0 {
-                    text.push('\u{a0}');
+                    text.push_str(tr("\u{a0}", ","));
                 }
                 text.push(c);
             }
@@ -598,7 +603,7 @@ fn stats(app: &mut App, ui: &mut Ui) {
         let size = line(ui, at, Align2::LEFT_TOP, &minutes, font(56., Weight::Bold), skin.mint, ui.available_width() - 60.);
         line(ui, pos2(at.x + size.x + 9., at.y + size.y - 13.), Align2::LEFT_BOTTOM, "min", font(23., Weight::Plain), skin.mint, 60.);
         ui.add_space(size.y);
-        words(ui, &if total == 0 { "Od pierwszego odtworzenia w tej wersji".into() } else { format!("Łącznie  ·  {}", clock(total)) }, 13., Weight::Plain, MUTED);
+        words(ui, &if total == 0 { tr("Od pierwszego odtworzenia w tej wersji", "Since the first playback in this version").into() } else { trf!("Łącznie  ·  {}", "Total  ·  {}", clock(total)) }, 13., Weight::Plain, MUTED);
     });
     ui.add_space(14.);
     let top = app.stats.top(6);
@@ -609,17 +614,17 @@ fn stats(app: &mut App, ui: &mut Ui) {
         picture(ui, art, 20., best.and_then(|b| app.covers.get(&b.image, 300)), 0.34);
         pane(ui, art, Pane { radius: 20., film: 0., rim: 0.4, glow: 0.06, ..Default::default() });
         let (left, width) = (art.right() + 22., ui.available_width() - 134.);
-        line(ui, pos2(left, start.y + 6.), Align2::LEFT_TOP, "Najdłużej słuchany utwór", font(13., Weight::Plain), MUTED, width);
-        line(ui, pos2(left, start.y + 27.), Align2::LEFT_TOP, best.map_or("Jeszcze tu cicho", |b| &b.name), font(23., Weight::Semi), INK, width);
-        line(ui, pos2(left, start.y + 58.), Align2::LEFT_TOP, best.map_or("", |b| &b.artist), font(15., Weight::Plain), skin.mint, width);
-        let time = best.map_or("Włącz muzykę, a pojawi się tu Twój faworyt.".into(), |b| format!("Czas słuchania  ·  {}", clock(b.ms)));
+        line(ui, pos2(left, start.y + 6.), Align2::LEFT_TOP, tr("Najdłużej słuchany utwór", "Your top song"), font(13., Weight::Plain), MUTED, width);
+        line(ui, pos2(left, start.y + 27.), Align2::LEFT_TOP, best.map_or(tr("Jeszcze tu cicho", "Quiet so far"), |b| &b.name), font(23., Weight::Semi), INK, width);
+        line(ui, pos2(left, start.y + 58.), Align2::LEFT_TOP, best.map_or("", |b| artist(&b.artist)), font(15., Weight::Plain), skin.mint, width);
+        let time = best.map_or(tr("Włącz muzykę, a pojawi się tu Twój faworyt.", "Play some music and your favorite will show up here.").into(), |b| trf!("Czas słuchania  ·  {}", "Listening time  ·  {}", clock(b.ms)));
         line(ui, pos2(left, start.y + 86.), Align2::LEFT_TOP, &time, font(13., Weight::Plain), MUTED, width);
         ui.add_space(112.);
     });
     if top.len() > 1 {
         ui.add_space(14.);
         panel(ui, 22., |ui| {
-            title(ui, "Najczęściej słuchane");
+            title(ui, tr("Najczęściej słuchane", "Most played"));
             ui.add_space(10.);
             let most = top[0].ms.max(1) as f32;
             for (place, entry) in top.iter().enumerate() {
@@ -629,7 +634,7 @@ fn stats(app: &mut App, ui: &mut Ui) {
                 let art = Rect::from_center_size(pos2(rect.left() + 48., y), vec2(34., 34.));
                 picture(ui, art, 9., app.covers.get(&entry.image, 96), 0.4);
                 let width = rect.width() - 170.;
-                line(ui, pos2(rect.left() + 78., y - 5.), Align2::LEFT_CENTER, &format!("{}  ·  {}", entry.name, entry.artist), font(13.5, Weight::Semi), INK, width);
+                line(ui, pos2(rect.left() + 78., y - 5.), Align2::LEFT_CENTER, &format!("{}  ·  {}", entry.name, artist(&entry.artist)), font(13.5, Weight::Semi), INK, width);
                 let bar = Rect::from_min_size(pos2(rect.left() + 78., y + 9.), vec2(width, 4.));
                 ui.painter().rect_filled(bar, 2., Color32::from_white_alpha(18));
                 let part = (entry.ms as f32 / most).clamp(0.01, 1.);
@@ -642,9 +647,9 @@ fn stats(app: &mut App, ui: &mut Ui) {
     note(
         ui,
         if app.stats.unreadable || app.disk.failed() {
-            "Nie udało się odczytać lub zapisać danych na dysku."
+            tr("Nie udało się odczytać lub zapisać danych na dysku.", "Could not read or write data on the disk.")
         } else {
-            "Statystyki obejmują słuchanie na tym komputerze. Liczy się tylko dźwięk, który naprawdę zagrał."
+            tr("Statystyki obejmują słuchanie na tym komputerze. Liczy się tylko dźwięk, który naprawdę zagrał.", "Stats cover listening on this computer. Only sound that really played counts.")
         },
     );
 }
@@ -666,37 +671,54 @@ fn setting(ui: &mut Ui, on: bool, id: &str, title: &str, about: &str) -> bool {
     changed
 }
 
+/// The label is in both languages, so that it can be found in the wrong one.
+fn languages(app: &mut App, ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.), Sense::hover());
+    line(ui, rect.left_center(), Align2::LEFT_CENTER, "Język · Language", font(14., Weight::Semi), INK, 195.);
+    let mut right = rect.right();
+    for (code, id, text) in [("en", "LanguageEn", "English"), ("pl", "LanguagePl", "Polski"), ("", "LanguageAuto", tr("Jak w systemie", "Same as system"))] {
+        let choice = button(text, id).height(33.).primary(app.library.language == code);
+        let width = choice.width(ui);
+        if choice.at(ui, Rect::from_min_size(pos2(right - width, rect.center().y - 16.5), vec2(width, 33.))).clicked() {
+            app.set_language(code);
+        }
+        right -= width + 7.;
+    }
+}
+
 fn settings(app: &mut App, ui: &mut Ui) {
-    heading(ui, "Ustawienia");
+    heading(ui, tr("Ustawienia", "Settings"));
     ui.add_space(16.);
     panel(ui, 20., |ui| {
-        title_row(ui, "Wygląd", |ui, rect| {
-            let look = button("Przywróć domyślny wygląd", "LookReset");
+        title_row(ui, tr("Wygląd", "Appearance"), |ui, rect| {
+            let look = button(tr("Przywróć domyślny wygląd", "Reset appearance"), "LookReset");
             let w = look.width(ui);
             if look.at(ui, Rect::from_min_size(pos2(rect.right() - w, rect.top()), vec2(w, 36.))).clicked() {
                 app.reset_look();
             }
         });
+        ui.add_space(10.);
+        languages(app, ui);
         ui.add_space(12.);
-        if setting(ui, app.library.look.mono, "LookMono", "Tryb czarno-biały", "Cały program razem z okładkami w odcieniach szarości, na głębszej czerni.") {
+        if setting(ui, app.library.look.mono, "LookMono", tr("Tryb czarno-biały", "Black and white mode"), tr("Cały program razem z okładkami w odcieniach szarości, na głębszej czerni.", "The whole app, covers included, in shades of gray on a deeper black.")) {
             app.library.look.mono = !app.library.look.mono;
             app.look_changed(true);
         }
-        if setting(ui, app.library.look.auto, "LookAuto", "Kolor tła z okładki", "") {
+        if setting(ui, app.library.look.auto, "LookAuto", tr("Kolor tła z okładki", "Backdrop color from the cover"), "") {
             app.library.look.auto = !app.library.look.auto;
             app.look_changed(true);
         }
-        if setting(ui, app.library.look.follow, "LookFollow", "Światło podąża za kursorem", "Krawędzie szkła rozświetlają się od strony wskaźnika, a pełny ekran lekko pulsuje z muzyką.") {
+        if setting(ui, app.library.look.follow, "LookFollow", tr("Światło podąża za kursorem", "Light follows the pointer"), tr("Krawędzie szkła rozświetlają się od strony wskaźnika, a pełny ekran lekko pulsuje z muzyką.", "The edges of the glass light up on the side of the pointer, and the full screen gently pulses with the music.")) {
             app.library.look.follow = !app.library.look.follow;
             app.look_changed(false);
         }
         let look = app.library.look.clone();
         for (id, text, value, most, track) in [
-            ("LookAccent", "Akcent", look.accent, 360, Track::Hue),
-            ("LookTint", "Odcień tła", look.tint, 360, Track::Hue),
-            ("LookColour", "Nasycenie", look.colour, 100, Track::Level),
-            ("LookLight", "Jasność", look.light, 100, Track::Level),
-            ("LookGlass", "Szkło: przejrzyste – matowe", look.glass, 100, Track::Level),
+            ("LookAccent", tr("Akcent", "Accent"), look.accent, 360, Track::Hue),
+            ("LookTint", tr("Odcień tła", "Backdrop hue"), look.tint, 360, Track::Hue),
+            ("LookColour", tr("Nasycenie", "Saturation"), look.colour, 100, Track::Level),
+            ("LookLight", tr("Jasność", "Brightness"), look.light, 100, Track::Level),
+            ("LookGlass", tr("Szkło: przejrzyste – matowe", "Glass: clear – frosted"), look.glass, 100, Track::Level),
         ] {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.), Sense::hover());
             line(ui, rect.left_center(), Align2::LEFT_CENTER, text, font(14., Weight::Plain), INK, 195.);
@@ -719,21 +741,21 @@ fn settings(app: &mut App, ui: &mut Ui) {
             }
         }
         ui.add_space(8.);
-        note(ui, "F11: cały program na pełnym ekranie  ·  F: okładka na pełnym ekranie  ·  Esc: wyjście  ·  Spacja: odtwarzanie  ·  Ctrl+F: szukanie");
+        note(ui, tr("F11: cały program na pełnym ekranie  ·  F: okładka na pełnym ekranie  ·  Esc: wyjście  ·  Spacja: odtwarzanie  ·  Ctrl+F: szukanie", "F11: whole app in full screen  ·  F: cover in full screen  ·  Esc: leave  ·  Space: play or pause  ·  Ctrl+F: search"));
     });
     ui.add_space(14.);
     panel(ui, 20., |ui| {
-        title(ui, "Odtwarzanie");
+        title(ui, tr("Odtwarzanie", "Playback"));
         ui.add_space(14.);
-        let quality = if app.library.data_saver { "Oszczędna · cel 96 kb/s" } else { "Najwyższa dostępna jakość" };
+        let quality = if app.library.data_saver { tr("Oszczędna · cel 96 kb/s", "Saving · target 96 kb/s") } else { tr("Najwyższa dostępna jakość", "Highest available quality") };
         let now = if app.player.label.is_empty() { String::new() } else { format!("{}   ·   ", app.player.label) };
-        if setting(ui, app.library.data_saver, "DataSaver", "Oszczędzaj dane", &format!("{quality}\n{now}Zmiana od następnego uruchomienia utworu")) {
+        if setting(ui, app.library.data_saver, "DataSaver", tr("Oszczędzaj dane", "Save data"), &trf!("{quality}\n{now}Zmiana od następnego uruchomienia utworu", "{quality}\n{now}Takes effect when the next song starts")) {
             app.library.data_saver = !app.library.data_saver;
             app.player.set_saver(app.library.data_saver);
             app.save();
         }
-        let about = "Dopasowuje poziom kolejnych utworów podczas odtwarzania. Pierwsze sekundy mogą się różnić.";
-        if setting(ui, app.library.normalize, "NormalizeVolume", "Wyrównuj głośność", about) {
+        let about = tr("Dopasowuje poziom kolejnych utworów podczas odtwarzania. Pierwsze sekundy mogą się różnić.", "Matches the level of each song while it plays. The first seconds may differ.");
+        if setting(ui, app.library.normalize, "NormalizeVolume", tr("Wyrównuj głośność", "Even out volume"), about) {
             app.library.normalize = !app.library.normalize;
             app.player.tune(&app.library);
             app.save();
@@ -743,15 +765,15 @@ fn settings(app: &mut App, ui: &mut Ui) {
     panel(ui, 20., |ui| {
         title(ui, "Discord");
         ui.add_space(14.);
-        let about = "Pokaż na swoim profilu tytuł, wykonawcę, okładkę i czas utworu. Wystarczy uruchomiony Discord na tym komputerze.";
-        if setting(ui, app.library.discord_enabled, "ShareDiscord", "Pokazuj, czego słucham", about) {
+        let about = tr("Pokaż na swoim profilu tytuł, wykonawcę, okładkę i czas utworu. Wystarczy uruchomiony Discord na tym komputerze.", "Show the title, artist, cover and time of the song on your profile. All you need is Discord running on this computer.");
+        if setting(ui, app.library.discord_enabled, "ShareDiscord", tr("Pokazuj, czego słucham", "Show what I'm listening to"), about) {
             let on = !app.library.discord_enabled;
             app.share_discord(on);
         }
-        let status = app.discord_note.clone();
+        let status = show(app.discord_note);
         let mint = Skin::of(ui.ctx()).mint;
-        let label = words(ui, &status, 13.5, Weight::Semi, mint);
-        name(ui, &label, Role::Label, "DiscordStatus", &status);
+        let label = words(ui, status, 13.5, Weight::Semi, mint);
+        name(ui, &label, Role::Label, "DiscordStatus", status);
     });
     ui.add_space(12.);
     note(ui, concat!("Lunora ", env!("CARGO_PKG_VERSION")));

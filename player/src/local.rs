@@ -8,9 +8,16 @@ use lofty::probe::Probe;
 use lofty::tag::Accessor;
 use sha2::{Digest, Sha256};
 
+use crate::language::english;
 use crate::library::Song;
 
+/// Saved as the artist of a file without one, whatever the language. Version 2 for Linux had its own name for it.
 pub const NOBODY: &str = "Z komputera";
+
+/// The artist in the language of the window.
+pub fn artist(saved: &str) -> &str {
+    if english() && matches!(saved, NOBODY | "Plik lokalny") { "On this computer" } else { saved }
+}
 
 pub fn hex(data: &[u8]) -> String {
     Sha256::digest(data).iter().map(|b| format!("{b:02X}")).collect()

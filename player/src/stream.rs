@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use symphonia::core::io::MediaSource;
 
+use crate::language::tr;
 use crate::net::{self, Error};
 use crate::work;
 
@@ -37,7 +38,7 @@ fn attribute<'a>(line: &'a str, name: &str) -> Option<&'a str> {
 impl Hls {
     pub fn load(url: &str, saver: bool) -> Result<Hls, String> {
         if !url.starts_with("http") {
-            return Err("Brak strumienia audio.".into());
+            return Err(tr("Brak strumienia audio.", "No audio stream.").into());
         }
         let text = net::text(url, 2_000_000)?;
         if !text.contains("#EXT-X-STREAM-INF") {
@@ -54,7 +55,7 @@ impl Hls {
                 }
             }
         }
-        let best = choices.into_iter().max_by_key(|(rate, _)| if saver { -rate } else { *rate }).ok_or("Brak strumienia audio.")?;
+        let best = choices.into_iter().max_by_key(|(rate, _)| if saver { -rate } else { *rate }).ok_or(tr("Brak strumienia audio.", "No audio stream."))?;
         Hls::parse(&net::text(&best.1, 2_000_000)?, &best.1)
     }
 
@@ -67,7 +68,7 @@ impl Hls {
             } else if line.starts_with("#EXT-X-MAP:") {
                 hls.init = attribute(line, "URI").map(|link| join(url, link));
             } else if line.starts_with("#EXT-X-KEY:") && attribute(line, "METHOD") != Some("NONE") {
-                return Err("To nagranie jest zabezpieczone i nie można go tu odtworzyć.".into());
+                return Err(tr("To nagranie jest zabezpieczone i nie można go tu odtworzyć.", "This recording is protected and cannot be played here.").into());
             } else if !line.is_empty() && !line.starts_with('#') {
                 hls.pieces.push((join(url, line), length));
             }
@@ -75,7 +76,7 @@ impl Hls {
         if hls.init.is_none() {
             hls.codec = "MP3";
         }
-        if hls.pieces.is_empty() { Err("Brak strumienia audio.".into()) } else { Ok(hls) }
+        if hls.pieces.is_empty() { Err(tr("Brak strumienia audio.", "No audio stream.").into()) } else { Ok(hls) }
     }
 
     pub fn duration_ms(&self) -> i64 {

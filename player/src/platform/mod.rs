@@ -11,7 +11,7 @@ mod system;
 mod system;
 #[cfg(windows)]
 pub(crate) use system::handle;
-pub use system::{Media, alert, caption, extra_font, main_font, pick_files, stamp, trim};
+pub use system::{Media, alert, caption, extra_font, language, main_font, pick_files, stamp, trim};
 
 /// The Python version on Linux used another format, so its file stays as it was.
 pub const LIBRARY_FILE: &str = if cfg!(windows) { "library.json" } else { "playlists.json" };

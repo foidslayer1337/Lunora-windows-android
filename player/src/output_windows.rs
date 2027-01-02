@@ -11,6 +11,8 @@ use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
 use windows::core::{GUID, HSTRING, Result as Win};
 
+use crate::language::tr;
+
 /// A shared WASAPI stream in the format of the track. Windows converts it when the device wants another one.
 pub struct Card {
     devices: IMMDeviceEnumerator,
@@ -34,7 +36,7 @@ fn default_device(devices: &IMMDeviceEnumerator) -> Win<(windows::Win32::Media::
 
 impl Card {
     pub fn open(rate: u32) -> Result<Card, String> {
-        Card::connect(rate).map_err(|_| "Nie można otworzyć urządzenia dźwiękowego. Sprawdź głośniki lub słuchawki.".into())
+        Card::connect(rate).map_err(|_| tr("Nie można otworzyć urządzenia dźwiękowego. Sprawdź głośniki lub słuchawki.", "Could not open the sound device. Check your speakers or headphones.").into())
     }
     fn connect(rate: u32) -> Win<Card> {
         unsafe {
@@ -72,7 +74,7 @@ impl Card {
         while !rest.is_empty() {
             let room = (self.frames as usize).saturating_sub(self.pending());
             if self.broken.get() {
-                return Err("Urządzenie dźwiękowe zostało odłączone.".into());
+                return Err(tr("Urządzenie dźwiękowe zostało odłączone.", "The sound device was disconnected.").into());
             }
             if room == 0 {
                 std::thread::sleep(Duration::from_millis(5));
@@ -87,7 +89,7 @@ impl Card {
                 });
                 if put.is_err() {
                     self.broken.set(true);
-                    return Err("Urządzenie dźwiękowe zostało odłączone.".into());
+                    return Err(tr("Urządzenie dźwiękowe zostało odłączone.", "The sound device was disconnected.").into());
                 }
             }
             rest = later;
@@ -121,7 +123,7 @@ const AUDIO: u32 = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
 
 impl SystemDecoder {
     pub fn open(path: &Path) -> Result<Self, String> {
-        let unknown = "Nieobsługiwany format pliku.";
+        let unknown = tr("Nieobsługiwany format pliku.", "Unsupported file format.");
         // Windows N has no Media Foundation. The library loads at the first call, so look for it before.
         let system = Path::new(&std::env::var_os("SystemRoot").ok_or(unknown)?).join("System32");
         if !["mfplat.dll", "mfreadwrite.dll"].iter().all(|name| system.join(name).exists()) {
@@ -166,6 +168,6 @@ impl SystemDecoder {
                 Ok(flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 == 0)
             }
         };
-        read().map_err(|_| "Nie udało się odczytać nagrania.".into())
+        read().map_err(|_| tr("Nie udało się odczytać nagrania.", "Could not read the recording.").into())
     }
 }

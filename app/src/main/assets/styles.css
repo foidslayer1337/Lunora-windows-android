@@ -30,7 +30,7 @@
 .mono .sleeve {background-color:#242424}
 .mono footer,.mono dialog {background:var(--glass),rgb(10 10 10/calc(.24 + .6*var(--frost)))}
 .mono dialog,.mono #islandPanel {background-color:#1c1c1ced}
-.mono .primary,.mono .searchbox button,.mono #bigPlay,.mono #importForm button,.mono .eqPresets [aria-pressed=true] {color:#111}
+.mono .primary,.mono .searchbox button,.mono #bigPlay,.mono #importForm button,.mono .eqPresets [aria-pressed=true],.mono .languageRow [aria-pressed=true] {color:#111}
 .mono .fade {background:linear-gradient(transparent,#070707c4 78%)}
 .mono .unusedInMono {opacity:.35;pointer-events:none}
 .mono input.hue::-webkit-slider-runnable-track {background:linear-gradient(90deg,#888,#ddd,#aaa,#ccc,#666,#999,#888)}
@@ -140,7 +140,7 @@ input.hue::-webkit-slider-thumb {width:22px;height:22px;margin-top:-5px}
 .switch[aria-checked=true]::after {transform:translate(19px,-50%)}
 .eqPresets {display:flex;overflow:auto;gap:6px;padding:12px 2px;scrollbar-width:none}
 .eqPresets button {white-space:nowrap;font-size:13px;min-height:40px}
-.eqPresets [aria-pressed=true] {background:var(--primary);color:#0b1c20;border-color:#ffffff80}
+.eqPresets [aria-pressed=true],.languageRow [aria-pressed=true] {background:var(--primary);color:#0b1c20;border-color:#ffffff80}
 .eqScale,.eqPanel small,#ticks {font-size:11px;color:var(--muted)}
 #eqValue {color:var(--mint)}
 #graph,#ticks {position:relative;margin:10px 17px 0}
@@ -231,6 +231,9 @@ main>section:not([hidden]),dialog[open] {animation:enter .22s ease-out}
 #statsStatus:empty {display:none}
 .lookPanel h2 {margin:0 0 6px}
 .lookRow {display:flex;align-items:center;justify-content:space-between;min-height:48px;font-weight:580}
+.languageRow {margin:10px 0 8px;font-weight:580}
+.languageRow div {display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.languageRow button {padding-inline:13px;font-size:14px}
 .lookPanel label {display:grid;grid-template-columns:1fr auto;margin-top:10px;font-weight:580}
 .lookPanel output {font-size:13px;font-weight:450;color:var(--muted);font-variant-numeric:tabular-nums}
 .lookPanel input {grid-column:1/-1}

@@ -363,7 +363,7 @@ public class MainActivity extends Activity {
     private void setupMedia(){
         notifications=(android.app.NotificationManager)getSystemService(NOTIFICATION_SERVICE);
         if(android.os.Build.VERSION.SDK_INT>=26) notifications.createNotificationChannel(
-            new android.app.NotificationChannel("playback","Odtwarzanie",android.app.NotificationManager.IMPORTANCE_LOW));
+            new android.app.NotificationChannel("playback",getString(R.string.playback),android.app.NotificationManager.IMPORTANCE_LOW));
         session=new android.media.session.MediaSession(this,"Lunora");
         session.setCallback(new android.media.session.MediaSession.Callback(){
             @Override public void onSeekTo(long ms){
@@ -388,6 +388,8 @@ public class MainActivity extends Activity {
                         }
                         if("keep".equals(data.optString("command"))) { keepLibrary(data); return; }
                         if("immersive".equals(data.optString("command"))) { immersive(data.optBoolean("on")); return; }
+                        // The page may not navigate on its own, so it asks for this after a change of language.
+                        if("reload".equals(data.optString("command"))) { view.reload(); return; }
                         if(data.has("command")){
                             if("queue".equals(data.optString("command"))){session.setActive(false);notifications.cancel(19);}
                             if(nativePlayer!=null && "restore".equals(data.optString("command"))) restoreNative();

@@ -6,12 +6,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::import::{best_match, words};
+use crate::language::english;
 use crate::library::{Song, write_safely};
 use crate::local::{self, NOBODY, hex};
 use crate::net;
 use crate::soundcloud::{SoundCloud, is_track_id};
 
 const COUNT: usize = 12;
+/// How a note about one song starts in the saved file. The window shows it in its own language.
+const SIMILAR: &str = "Podobne do ";
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -31,6 +34,14 @@ pub fn now() -> u64 {
 impl Feed {
     pub fn old(&self) -> bool {
         now().saturating_sub(self.created) > 24 * 3600
+    }
+}
+
+/// The note in the language of the window.
+pub fn note(saved: &str) -> String {
+    match saved.strip_prefix(SIMILAR) {
+        Some(song) if english() => format!("Similar to {}", song.replace('„', "“")),
+        _ => saved.to_owned(),
     }
 }
 
@@ -280,7 +291,7 @@ pub fn build(folder: &Path, saved: &[Song], turn: i64, cloud: &SoundCloud) -> Re
         }
     }
     let songs = rank(saved, &seeds, &candidates, turn);
-    let note = if styles.is_empty() { format!("Podobne do „{}”", seeds[0].name) } else { styles.join("  ·  ") };
+    let note = if styles.is_empty() { format!("{SIMILAR}„{}”", seeds[0].name) } else { styles.join("  ·  ") };
     let feed = Feed { profile: profile(saved), created: now(), turn, note, songs };
     if !feed.songs.is_empty() {
         let _ = serde_json::to_vec(&feed).map(|data| write_safely(&folder.join("discovery.json"), &data));

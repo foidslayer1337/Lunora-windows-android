@@ -26,7 +26,7 @@ const durationObserver = new IntersectionObserver(entries => {
 }, {rootMargin:'64px 0px'});
 function paintDuration(node, ms) {
   node.textContent = durationText(ms);
-  node.setAttribute('aria-label', ms ? 'Czas trwania ' + node.textContent : 'Czas trwania niedostępny');
+  node.setAttribute('aria-label', ms ? tr('Czas trwania ') + node.textContent : tr('Czas trwania niedostępny'));
   if (ms) {
     node.dateTime = 'PT' + Math.floor(ms / 1000) + 'S';
     durationObserver.unobserve(node); visibleTimes.delete(node);
@@ -124,7 +124,7 @@ function normalized(text) { return tokens(text).join(' '); }
 function titleOf(song) { return String(song.name || '').replace(/\.(mp3|m4a|aac|ogg|opus|flac|wav)$/i,'').trim(); }
 function artistOf(song) {
   const artist = (song.artist || '').trim();
-  return /^(soundcloud|z telefonu|youtube|unknown)$/i.test(artist) ? '' : artist;
+  return /^(soundcloud|z telefonu|from phone|youtube|unknown)$/i.test(artist) ? '' : artist;
 }
 function catalogMatch(seed, hits) {
   let name=titleOf(seed), artist=artistOf(seed);
@@ -203,7 +203,7 @@ function stopDiscovery() {
   byId('feedRows').removeAttribute('aria-busy');
 }
 function displayFeed(rows, note, key) {
-  byId('feedNote').textContent = note;
+  byId('feedNote').textContent = feedNoteText(note);
   if (feedPaint === key) return;
   feedPaint = key;
   const target = byId('feedRows');
@@ -214,7 +214,7 @@ async function refreshFeed(manual) {
   const profile = libraryProfile(), button = byId('refreshFeed');
   button.hidden = !profile.tracks.size;
   if (!profile.tracks.size) {
-    stopDiscovery(); displayFeed([], 'Dodaj utwór do playlisty, a znajdziesz tu podobne nagrania.', 'empty');
+    stopDiscovery(); displayFeed([], tr('Dodaj utwór do playlisty, a znajdziesz tu podobne nagrania.'), 'empty');
     if (feedCache) { feedCache = null; try { localStorage.removeItem(feedStore); } catch {} }
     return;
   }
@@ -234,7 +234,7 @@ async function refreshFeed(manual) {
     return data;
   };
   button.disabled = true; byId('feedRows').setAttribute('aria-busy','true');
-  if (!cached.length) displayFeed([], 'Dobieram utwory z Twoich playlist…', 'loading-'+profile.id);
+  if (!cached.length) displayFeed([], tr('Dobieram utwory z Twoich playlist…'), 'loading-'+profile.id);
   try {
     const fetchCatalog = async url => {
       try { return await read(url); }
@@ -291,7 +291,7 @@ async function refreshFeed(manual) {
   } catch {
     if (run.signal.aborted || feedRun!==run) return;
     failedProfile = profile.id; retryFeedAt = Date.now()+60000;
-    displayFeed(cached, cached.length ? 'Ostatnie polecenia. Odśwież, aby spróbować ponownie.' : 'Brak nowych propozycji. Spróbuj odświeżyć później.', 'retry-'+profile.id+'-'+(feedCache?.at||0));
+    displayFeed(cached, cached.length ? tr('Ostatnie polecenia. Odśwież, aby spróbować ponownie.') : tr('Brak nowych propozycji. Spróbuj odświeżyć później.'), 'retry-'+profile.id+'-'+(feedCache?.at||0));
   } finally {
     if (feedRun===run) { feedRun=null; button.disabled=false; byId('feedRows').removeAttribute('aria-busy'); }
   }

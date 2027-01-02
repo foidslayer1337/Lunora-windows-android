@@ -8,6 +8,7 @@ use zbus::blocking::{Connection, Proxy, connection::Builder};
 use zbus::zvariant::{ObjectPath, OwnedValue, Value};
 
 use super::{Command, Commands, Playing, font_file};
+use crate::language::tr;
 use crate::work;
 
 pub fn data_folder() -> PathBuf {
@@ -55,9 +56,14 @@ pub fn extra_font(c: char) -> Option<(&'static [u8], u32, String)> {
     has.then(|| Some((font_file(Path::new(path))?, index & 0xffff, format!("{path}{index}"))))?
 }
 
+/// The language of the session, as `pl_PL.UTF-8`.
+pub fn language() -> String {
+    ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|name| std::env::var(name).ok()).find(|value| !value.is_empty()).unwrap_or_default()
+}
+
 /// The file dialog of the desktop. It also works inside Flatpak.
 pub fn pick_files(_: &Window, done: impl FnOnce(Result<Vec<PathBuf>, String>) + Send + 'static) {
-    work::thread("files", move || done(ask_for_files().map_err(|_| "Nie można otworzyć okna wyboru plików.".to_owned())));
+    work::thread("files", move || done(ask_for_files().map_err(|_| tr("Nie można otworzyć okna wyboru plików.", "Could not open the file picker.").to_owned())));
 }
 
 fn ask_for_files() -> zbus::Result<Vec<PathBuf>> {
@@ -69,9 +75,9 @@ fn ask_for_files() -> zbus::Result<Vec<PathBuf>> {
     let mut answers = request.receive_signal("Response")?;
     let chooser = Proxy::new(&bus, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.FileChooser")?;
     let patterns: Vec<(u32, String)> = crate::decode::EXTENSIONS.iter().map(|e| (0, format!("*.{}", e.chars().map(|c| format!("[{c}{}]", c.to_ascii_uppercase())).collect::<String>()))).collect();
-    let filters = vec![("Pliki audio", patterns), ("Wszystkie pliki", vec![(0, "*".to_owned())])];
+    let filters = vec![(tr("Pliki audio", "Audio files"), patterns), (tr("Wszystkie pliki", "All files"), vec![(0, "*".to_owned())])];
     let options: HashMap<&str, Value> = [("handle_token", Value::from(token)), ("multiple", Value::from(true)), ("filters", Value::from(filters))].into();
-    chooser.call_method("OpenFile", &("", "Pliki audio", options))?;
+    chooser.call_method("OpenFile", &("", tr("Pliki audio", "Audio files"), options))?;
     let Some(answer) = answers.next() else { return Ok(vec![]) };
     let (code, mut results): (u32, HashMap<String, OwnedValue>) = answer.body().deserialize()?;
     let uris: Vec<String> = results.remove("uris").and_then(|v| v.try_into().ok()).unwrap_or_default();

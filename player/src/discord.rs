@@ -7,10 +7,18 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::discovery::now;
+use crate::language::Text;
 use crate::work;
 
 /// Lunora's own entry in the Discord portal. It is public: Discord shows it to everyone who sees the activity.
 const APPLICATION: &str = "1582116552499798118";
+
+pub const OFF: Text = ("Wyłączone", "Off");
+pub const PLAY_FIRST: Text = ("Włącz odtwarzanie", "Play something");
+const CONNECTING: Text = ("Łączenie…", "Connecting…");
+const CONNECTED: Text = ("Połączono", "Connected");
+const WAITING: Text = ("Czekam na uruchomienie Discorda", "Waiting for Discord to start");
+const REFUSED: Text = ("Discord odrzucił połączenie", "Discord refused the connection");
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Track {
@@ -24,7 +32,7 @@ pub struct Track {
 #[derive(Default)]
 struct Shared {
     desired: Mutex<Option<Track>>,
-    status: Mutex<&'static str>,
+    status: Mutex<Text>,
 }
 
 #[derive(Default)]
@@ -34,7 +42,7 @@ pub struct Discord {
 }
 
 impl Discord {
-    pub fn status(&self) -> &'static str {
+    pub fn status(&self) -> Text {
         *self.shared.status.lock().unwrap()
     }
 
@@ -69,18 +77,18 @@ impl Discord {
 }
 
 fn run(shared: &Shared, rings: &mpsc::Receiver<()>) {
-    let say = |text| *shared.status.lock().unwrap() = text;
+    let say = |text: Text| *shared.status.lock().unwrap() = text;
     loop {
         let track = shared.desired.lock().unwrap().clone();
         let wait = if track.is_some() {
             match connect().and_then(|pipe| session(pipe, shared, rings)) {
                 Ok(()) => continue,
                 Err(e) if e.kind() == io::ErrorKind::BrokenPipe && e.get_ref().is_some_and(|e| e.to_string() == "quit") => return,
-                Err(e) => say(if e.kind() == io::ErrorKind::InvalidData { "Discord odrzucił połączenie" } else { "Czekam na uruchomienie Discorda" }),
+                Err(e) => say(if e.kind() == io::ErrorKind::InvalidData { REFUSED } else { WAITING }),
             }
             Duration::from_secs(6)
         } else {
-            say("Włącz odtwarzanie");
+            say(PLAY_FIRST);
             Duration::from_secs(3600)
         };
         if rings.recv_timeout(wait) == Err(RecvTimeoutError::Disconnected) {
@@ -91,8 +99,8 @@ fn run(shared: &Shared, rings: &mpsc::Receiver<()>) {
 
 /// Messages come on their own thread, because the pipe has no way to wait with a limit.
 fn session(mut pipe: Pipe, shared: &Shared, rings: &mpsc::Receiver<()>) -> io::Result<()> {
-    let say = |text| *shared.status.lock().unwrap() = text;
-    say("Łączenie…");
+    let say = |text: Text| *shared.status.lock().unwrap() = text;
+    say(CONNECTING);
     send(&mut pipe, 0, &json!({"v": 1, "client_id": APPLICATION}))?;
     let mut ear = pipe.try_clone()?;
     let (tell, heard) = mpsc::channel();
@@ -123,7 +131,7 @@ fn session(mut pipe: Pipe, shared: &Shared, rings: &mpsc::Receiver<()>) -> io::R
                 // Closing at once could lose the last message.
                 let _ = heard.recv_timeout(Duration::from_millis(300));
             }
-            say("Włącz odtwarzanie");
+            say(PLAY_FIRST);
             return Ok(());
         };
         if deadline.is_some_and(|d| Instant::now() > d) {
@@ -154,7 +162,7 @@ fn session(mut pipe: Pipe, shared: &Shared, rings: &mpsc::Receiver<()>) -> io::R
                     _ => {}
                 }
                 if !pending.is_empty() && message["nonce"] == pending.as_str() {
-                    say("Połączono");
+                    say(CONNECTED);
                     pending.clear();
                     deadline = None;
                 }
@@ -340,12 +348,12 @@ mod tests {
         assert_eq!(shown["timestamps"]["end"].as_i64().unwrap() - shown["timestamps"]["start"].as_i64().unwrap(), 65);
         send(&mut pipe, 1, &json!({"nonce": set["nonce"]})).unwrap();
         for _ in 0..40 {
-            if discord.status() == "Połączono" {
+            if discord.status() == CONNECTED {
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        assert_eq!(discord.status(), "Połączono");
+        assert_eq!(discord.status(), CONNECTED);
         discord.update(None, 0, 0);
         let clear: Value = serde_json::from_slice(&receive(&mut pipe).unwrap().1).unwrap();
         assert!(clear["args"]["activity"].is_null());

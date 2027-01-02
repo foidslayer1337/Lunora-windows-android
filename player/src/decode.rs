@@ -11,6 +11,7 @@ use symphonia::core::formats::{FormatReader, SeekMode, SeekTo, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::units::{Time, TimeBase};
 
+use crate::language::tr;
 use crate::stream::Hls;
 
 #[derive(Clone)]
@@ -38,14 +39,16 @@ enum Reader {
     System(crate::output::SystemDecoder),
 }
 
-const BROKEN: &str = "Nie udało się odczytać nagrania.";
+fn broken() -> &'static str {
+    tr("Nie udało się odczytać nagrania.", "Could not read the recording.")
+}
 
 impl Decoder {
     pub fn open(source: &Source, at_ms: i64, cancel: &Arc<AtomicBool>) -> Result<Decoder, String> {
         let at_ms = at_ms.max(0);
         match source {
             Source::File(path) => {
-                let file = File::open(path).map_err(|_| "Plik został przeniesiony lub usunięty.")?;
+                let file = File::open(path).map_err(|_| tr("Plik został przeniesiony lub usunięty.", "The file was moved or deleted."))?;
                 let found = Decoder::common(Box::new(file), path.extension().and_then(|e| e.to_str()), at_ms);
                 #[cfg(windows)]
                 if found.is_err() {
@@ -79,17 +82,17 @@ impl Decoder {
         let stream = MediaSourceStream::new(source, Default::default());
         let mut format = symphonia::default::get_probe().probe(&hint, stream, Default::default(), Default::default()).map_err(|e| match e {
             Error::IoError(e) if e.kind() == std::io::ErrorKind::Other => e.to_string(),
-            _ => BROKEN.to_owned(),
+            _ => broken().to_owned(),
         })?;
         let (track, voice, rate) = select(&*format)?;
-        let info = format.tracks().iter().find(|t| t.id == track).ok_or(BROKEN)?;
+        let info = format.tracks().iter().find(|t| t.id == track).ok_or(broken())?;
         let base = info.time_base;
         let duration = info.duration.and_then(|d| base?.calc_duration(d)).map(|t| t.as_millis() as i64);
         let duration_ms = duration.or_else(|| info.num_frames.map(|n| (n * 1000 / rate as u64) as i64)).unwrap_or(0);
         let mut target_ms = None;
         if at_ms > 0 {
-            let time = Time::try_from_secs_f64(at_ms as f64 / 1000.).ok_or(BROKEN)?;
-            format.seek(SeekMode::Accurate, SeekTo::Time { time, track_id: Some(track) }).map_err(|_| "Nie można przewinąć tego nagrania.")?;
+            let time = Time::try_from_secs_f64(at_ms as f64 / 1000.).ok_or(broken())?;
+            format.seek(SeekMode::Accurate, SeekTo::Time { time, track_id: Some(track) }).map_err(|_| tr("Nie można przewinąć tego nagrania.", "This recording cannot be seeked."))?;
             target_ms = Some(at_ms);
         }
         Ok(Decoder { reader: Reader::Common { format, voice, track, base, target_ms, block: vec![] }, rate, duration_ms, skip: 0 })
@@ -117,7 +120,7 @@ impl Decoder {
                             errors += 1;
                             continue;
                         }
-                        Err(_) => return Err(BROKEN.into()),
+                        Err(_) => return Err(broken().into()),
                     };
                     if packet.track_id != *track {
                         continue;
@@ -137,7 +140,7 @@ impl Decoder {
                                 errors += 1;
                                 continue;
                             }
-                            Err(_) => return Err(BROKEN.into()),
+                            Err(_) => return Err(broken().into()),
                         },
                         Voice::Opus(opus) => {
                             opus.decode(&packet.data, block);
@@ -165,8 +168,8 @@ impl Decoder {
 }
 
 fn select(format: &dyn FormatReader) -> Result<(u32, Voice, u32), String> {
-    let unknown = "Nieobsługiwany format pliku.";
-    let track = format.first_track_known_codec(TrackType::Audio).or_else(|| format.default_track(TrackType::Audio)).ok_or("Brak ścieżki audio.")?;
+    let unknown = tr("Nieobsługiwany format pliku.", "Unsupported file format.");
+    let track = format.first_track_known_codec(TrackType::Audio).or_else(|| format.default_track(TrackType::Audio)).ok_or(tr("Brak ścieżki audio.", "No audio track."))?;
     let params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or(unknown)?;
     if params.codec == CODEC_ID_OPUS {
         return Ok((track.id, Voice::Opus(Opus::new().ok_or(unknown)?), 48000));

@@ -5,7 +5,9 @@ use super::widgets::*;
 use crate::app::{App, Dialog, Page};
 use crate::gpu::{Effect, Globals, Pane};
 use crate::import;
+use crate::language::tr;
 use crate::library::clock;
+use crate::local::artist;
 
 const SIDE: f32 = 240.;
 
@@ -59,7 +61,7 @@ pub fn draw(app: &mut App, ui: &mut Ui, fade_in: f32) -> Frame {
         layer(&ctx, "drop", whole, |ui| {
             let card = Rect::from_center_size(whole.center(), vec2(340., 92.));
             pane(ui, card, Pane { capture: Some(skin.blur()), ..skin.lens(30.) });
-            line(ui, card.center(), Align2::CENTER_CENTER, "Upuść, aby odtworzyć", font(20., Weight::Semi), INK, 320.);
+            line(ui, card.center(), Align2::CENTER_CENTER, tr("Upuść, aby odtworzyć", "Drop to play"), font(20., Weight::Semi), INK, 320.);
         });
     }
     menu(app, &ctx, whole);
@@ -156,11 +158,11 @@ fn sidebar(app: &mut App, ui: &mut Ui, whole: Rect) -> bool {
     line(ui, pos2(logo.right() + 11., logo.center().y), Align2::LEFT_CENTER, "Lunora", font(21., Weight::Bold), INK, 120.);
 
     let tabs = [
-        (Page::Search, "SearchTab", "Szukaj", icon::SEARCH),
-        (Page::Library, "LibraryTab", "Biblioteka", icon::LIBRARY),
-        (Page::Player, "PlayerTab", "Odtwarzacz", icon::PLAYER),
-        (Page::Stats, "StatsTab", "Statystyki", icon::STATS),
-        (Page::Settings, "SettingsTab", "Ustawienia", icon::SETTINGS),
+        (Page::Search, "SearchTab", tr("Szukaj", "Search"), icon::SEARCH),
+        (Page::Library, "LibraryTab", tr("Biblioteka", "Library"), icon::LIBRARY),
+        (Page::Player, "PlayerTab", tr("Odtwarzacz", "Player"), icon::PLAYER),
+        (Page::Stats, "StatsTab", tr("Statystyki", "Stats"), icon::STATS),
+        (Page::Settings, "SettingsTab", tr("Ustawienia", "Settings"), icon::SETTINGS),
     ];
     let place = |at: f32| Rect::from_min_size(pos2(side.left() + 11., side.top() + 76. + at * 48.), vec2(side.width() - 22., 44.));
     let active = tabs.iter().position(|t| t.0 == app.page).unwrap_or(0) as f32;
@@ -175,7 +177,7 @@ fn sidebar(app: &mut App, ui: &mut Ui, whole: Rect) -> bool {
         }
     }
     let files = Rect::from_min_size(pos2(side.left() + 11., side.bottom() - 55.), vec2(side.width() - 22., 44.));
-    nav(ui, files, "FilesNav", "Pliki audio", icon::FILES, false)
+    nav(ui, files, "FilesNav", tr("Pliki audio", "Audio files"), icon::FILES, false)
 }
 
 fn nav(ui: &mut Ui, rect: Rect, id: &str, text: &str, icon: &'static str, active: bool) -> bool {
@@ -207,20 +209,20 @@ fn dock(app: &mut App, ui: &mut Ui, whole: Rect, cinema: bool) {
 
     let left = rect.left() + 33.;
     let ready = app.player.current.is_some();
-    if icon_button(ui, round(left, 36.), IconButton { icon: icon::PREV, id: "Prev", text: "Poprzedni utwór", size: 15., stroke: 0., enabled: app.player.can_prev() }).clicked() {
+    if icon_button(ui, round(left, 36.), IconButton { icon: icon::PREV, id: "Prev", text: tr("Poprzedni utwór", "Previous song"), size: 15., stroke: 0., enabled: app.player.can_prev() }).clicked() {
         app.player.skip(-1);
     }
     let wanted = app.player.wanted;
     if play_button(ui, round(left + 48., 50.), wanted, ready).clicked() {
         app.toggle();
     }
-    if icon_button(ui, round(left + 96., 36.), IconButton { icon: icon::NEXT, id: "Next", text: "Następny utwór", size: 15., stroke: 0., enabled: app.player.can_next() }).clicked() {
+    if icon_button(ui, round(left + 96., 36.), IconButton { icon: icon::NEXT, id: "Next", text: tr("Następny utwór", "Next song"), size: 15., stroke: 0., enabled: app.player.can_next() }).clicked() {
         app.player.skip(1);
     }
 
     let art = round(left + 150., 50.);
     let cover = ui.interact(art, Id::unique("mini cover"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-    name(ui, &cover, Role::Button, "MiniArt", "Otwórz odtwarzacz");
+    name(ui, &cover, Role::Button, "MiniArt", tr("Otwórz odtwarzacz", "Open player"));
     let image = app.player.current.as_ref().map(|s| s.image.clone()).unwrap_or_default();
     picture(ui, art, 13., app.covers.get(&image, 190), 0.38);
     pane(ui, art, Pane { radius: 13., film: 0., rim: 0.4, glow: 0., ..Default::default() });
@@ -228,12 +230,12 @@ fn dock(app: &mut App, ui: &mut Ui, whole: Rect, cinema: bool) {
 
     // From the right: full screen, volume, mute.
     let mut right = rect.right() - 32.;
-    if icon_button(ui, round(right, 36.), IconButton { icon: icon::FULL, id: "Cinema", text: if cinema { "Zamknij pełny ekran" } else { "Pełny ekran" }, size: 15., stroke: 1.7, enabled: true }).clicked() {
+    if icon_button(ui, round(right, 36.), IconButton { icon: icon::FULL, id: "Cinema", text: if cinema { tr("Zamknij pełny ekran", "Close full screen") } else { tr("Pełny ekran", "Full screen") }, size: 15., stroke: 1.7, enabled: true }).clicked() {
         set_cinema(app, !cinema);
     }
     right -= 24.;
     let bar = Rect::from_min_max(pos2(right - 104., y - 18.), pos2(right, y + 18.));
-    let volume = slider(ui, bar, app.library.volume as f32 / 100., 0.02, Track::Level, "Volume", "Głośność", true);
+    let volume = slider(ui, bar, app.library.volume as f32 / 100., 0.02, Track::Level, "Volume", tr("Głośność", "Volume"), true);
     if let Some(to) = volume.to {
         app.set_volume((to * 100.).round() as i32);
     }
@@ -251,7 +253,7 @@ fn dock(app: &mut App, ui: &mut Ui, whole: Rect, cinema: bool) {
     }
     let loud = app.library.volume > 0;
     right = bar.left() - 14.;
-    let speaker = IconButton { icon: if loud { icon::VOLUME } else { icon::SILENT }, id: "Mute", text: if loud { "Wycisz" } else { "Włącz dźwięk" }, size: 17., stroke: 1.6, enabled: true };
+    let speaker = IconButton { icon: if loud { icon::VOLUME } else { icon::SILENT }, id: "Mute", text: if loud { tr("Wycisz", "Mute") } else { tr("Włącz dźwięk", "Unmute") }, size: 17., stroke: 1.6, enabled: true };
     if icon_button(ui, round(right, 36.), speaker).clicked() {
         let to = if loud { 0 } else { app.audible };
         app.set_volume(to);
@@ -269,7 +271,7 @@ fn dock(app: &mut App, ui: &mut Ui, whole: Rect, cinema: bool) {
     let hold = Id::unique("seeking");
     let held = ui.data(|d| d.get_temp::<f32>(hold));
     let shown = held.unwrap_or(if duration > 0 { position as f32 / duration as f32 } else { 0. });
-    let slid = slider(ui, seek, shown, if duration > 0 { 5000. / duration as f32 } else { 0. }, Track::Level, "Seek", "Pozycja utworu", seekable);
+    let slid = slider(ui, seek, shown, if duration > 0 { 5000. / duration as f32 } else { 0. }, Track::Level, "Seek", tr("Pozycja utworu", "Song position"), seekable);
     match slid.to {
         Some(to) if slid.done => {
             ui.data_mut(|d| d.remove_temp::<f32>(hold));
@@ -293,7 +295,7 @@ fn dock(app: &mut App, ui: &mut Ui, whole: Rect, cinema: bool) {
 
     let titles = Rect::from_min_max(pos2(left, y - 25.), pos2(right, y + 2.));
     let response = ui.interact(titles, Id::unique("titles"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::PointingHand);
-    let (title, artist) = app.player.current.as_ref().map_or(("Wybierz utwór".into(), String::new()), |s| (s.name.clone(), s.artist.clone()));
+    let (title, artist) = app.player.current.as_ref().map_or((tr("Wybierz utwór", "Choose a song").into(), String::new()), |s| (s.name.clone(), artist(&s.artist).to_owned()));
     name(ui, &response, Role::Button, "MiniTitle", &title);
     // Dragging the title sideways changes the track, as on a phone.
     let pull = if response.dragged() { response.total_drag_delta().unwrap_or(Vec2::ZERO).x } else { 0. };
@@ -338,7 +340,7 @@ fn toast(app: &mut App, ui: &mut Ui, dock: Rect, cinema: bool) {
     }
     let text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
     let skin = Skin::of(ui.ctx());
-    let stop = button("Zatrzymaj import", "CancelImport").height(30.);
+    let stop = button(tr("Zatrzymaj import", "Stop import"), "CancelImport").height(30.);
     let extra = if importing { stop.width(ui) + 10. } else { 0. };
     let galley = layout(ui.ctx(), &text, font(13.5, Weight::Plain), INK, (dock.width() - 60. - extra).max(100.), 2);
     let size = galley.size() + vec2(40. + extra, 20.);
@@ -367,7 +369,7 @@ fn cinema(app: &mut App, ui: &mut Ui, whole: Rect) {
     let rest = spring(ui.ctx(), Id::unique("rest"), if app.player.wanted { 1. } else { 0.93 }, 14., 0.7).0;
     let poster = Rect::from_center_size(pos2(area.center().x, area.center().y - 48.), Vec2::splat(side * beat * rest));
     let song = app.player.current.as_ref();
-    let (title, artist, image) = song.map_or(("Wybierz utwór".into(), String::new(), String::new()), |s| (s.name.clone(), s.artist.clone(), s.image.clone()));
+    let (title, artist, image) = song.map_or((tr("Wybierz utwór", "Choose a song").into(), String::new(), String::new()), |s| (s.name.clone(), artist(&s.artist).to_owned(), s.image.clone()));
     pane(ui, poster, Pane { radius: 34., film: 0.03, rim: 0., shadow: 0.55, glow: 0., ..Default::default() });
     let edge = if side * ui.ctx().pixels_per_point() > 640. { 900 } else { 620 };
     let sharp = app.covers.get(&image, edge).cloned();
@@ -497,7 +499,7 @@ fn dialog(app: &mut App, ctx: &Context, whole: Rect) {
             let w = ok.width(ui);
             let at = Rect::from_min_size(pos2(row.right() - w, row.top()), vec2(w, 38.));
             confirmed |= ok.at(ui, at).clicked();
-            let cancel = button("Anuluj", "Cancel").height(38.);
+            let cancel = button(tr("Anuluj", "Cancel"), "Cancel").height(38.);
             let w = cancel.width(ui);
             close |= cancel.at(ui, Rect::from_min_size(pos2(at.left() - w - 8., row.top()), vec2(w, 38.))).clicked();
         };
@@ -514,19 +516,19 @@ fn dialog(app: &mut App, ctx: &Context, whole: Rect) {
                     state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)));
                     state.store(ctx, input.id);
                 }
-                buttons(ui, "Zatwierdź", "Confirm", !value.trim().is_empty());
+                buttons(ui, tr("Zatwierdź", "OK"), "Confirm", !value.trim().is_empty());
                 confirmed |= enter(ui, &input) && !value.trim().is_empty();
             }
             Dialog::Remove { name, .. } => {
-                title(ui, "Usunąć playlistę?");
+                title(ui, tr("Usunąć playlistę?", "Delete playlist?"));
                 ui.add_space(8.);
-                words(ui, &format!("„{name}” zniknie z biblioteki. Pliki na dysku zostają."), 14., Weight::Plain, MUTED);
-                buttons(ui, "Usuń", "ConfirmRemove", true);
+                words(ui, &trf!("„{name}” zniknie z biblioteki. Pliki na dysku zostają.", "“{name}” will disappear from the library. Files on the disk stay."), 14., Weight::Plain, MUTED);
+                buttons(ui, tr("Usuń", "Delete"), "ConfirmRemove", true);
             }
             Dialog::Import { link } => {
-                words(ui, "Importuj playlistę", 24., Weight::Semi, INK);
+                words(ui, tr("Importuj playlistę", "Import playlist"), 24., Weight::Semi, INK);
                 ui.add_space(4.);
-                words(ui, "Wklej link do publicznej playlisty. Lunora rozpozna serwis.", 14., Weight::Plain, MUTED);
+                words(ui, tr("Wklej link do publicznej playlisty. Lunora rozpozna serwis.", "Paste a link to a public playlist. Lunora will detect the service."), 14., Weight::Plain, MUTED);
                 ui.add_space(14.);
                 let mut x = ui.cursor().left();
                 let y = ui.cursor().top();
@@ -548,24 +550,24 @@ fn dialog(app: &mut App, ctx: &Context, whole: Rect) {
                 }
                 ui.add_space(44.);
                 let place = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 42.));
-                let input = field(ui, place, link, Field { id: "Link", label: "Link do playlisty", hint: "https://…", limit: 2048, lead: None });
+                let input = field(ui, place, link, Field { id: "Link", label: tr("Link do playlisty", "Playlist link"), hint: "https://…", limit: 2048, lead: None });
                 if fresh && !input.has_focus() {
                     input.request_focus();
                 }
                 ui.add_space(52.);
                 let empty = link.trim().is_empty();
-                let found = if empty { "Link do playlisty" } else if key.is_none() { "Nie rozpoznano linku. Skopiuj link do całej playlisty." } else { provider };
+                let found = if empty { tr("Link do playlisty", "Playlist link") } else if key.is_none() { tr("Nie rozpoznano linku. Skopiuj link do całej playlisty.", "Link not recognized. Copy the link to the whole playlist.") } else { provider };
                 words(ui, found, 13.5, Weight::Semi, if key.is_none() && !empty { WARM } else { skin.mint });
                 ui.add_space(5.);
                 note(
                     ui,
                     if provider == "SoundCloud" {
-                        "Dodamy dostępne nagrania z tej listy z zachowaniem ich kolejności."
+                        tr("Dodamy dostępne nagrania z tej listy z zachowaniem ich kolejności.", "The available recordings are added in their original order.")
                     } else {
-                        "Lunora wyszuka odpowiedniki na SoundCloud. Publiczny podgląd może być niepełny. Brakujące utwory możesz dopasować ponownie."
+                        tr("Lunora wyszuka odpowiedniki na SoundCloud. Publiczny podgląd może być niepełny. Brakujące utwory możesz dopasować ponownie.", "Lunora looks for matches on SoundCloud. The public preview may be incomplete. You can retry missing songs later.")
                     },
                 );
-                buttons(ui, "Importuj", "ConfirmImport", key.is_some());
+                buttons(ui, tr("Importuj", "Import"), "ConfirmImport", key.is_some());
                 confirmed |= enter(ui, &input) && key.is_some();
             }
         }

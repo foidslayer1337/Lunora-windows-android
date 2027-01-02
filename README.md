@@ -13,7 +13,7 @@ A lightweight music player for iOS, Android, Windows and Linux. Play local files
 
 Updating keeps your playlists. See [where they are stored](#your-playlists-after-an-update).
 
-[All releases](https://github.com/foidslayer1337/Lunora-windows-android/releases) · The app interface is in Polish.
+[All releases](https://github.com/foidslayer1337/Lunora-windows-android/releases) · The interface is in English and Polish on Windows, Linux and Android, and in Polish on iOS.
 
 ## Lunora 3 for Windows and Linux
 
@@ -27,6 +27,10 @@ Version 3 is one program written in Rust. It replaces the C# and VLC version for
 
 The window repaints only when something on it changes. While it is minimized or covered, it lets go of pictures and draws nothing.
 
+## Language
+
+Windows, Linux and Android show the interface in Polish when the system is in Polish, and in English otherwise. To choose it yourself, open **Settings → Język · Language** (**Ustawienia** in Polish). The change works at once, without a restart, and the app remembers it. Your playlists and presets keep their names. This page uses the English names.
+
 ## Features
 
 - **Search** by title or artist, or paste a public Spotify track link.
@@ -35,7 +39,7 @@ The window repaints only when something on it changes. While it is minimized or 
 - **Equalizer** offers six bands from 60 Hz to 15 kHz and custom presets. Windows and Linux also have a ten-band Studio C mode. On Windows and Linux, drag a point or focus the graph and use Left/Right to select a band and Up/Down to adjust it by 1 dB. The first four classic presets match Android. Switch the EQ off to compare without losing your settings.
 - **Liquid Glass** design on Windows, Linux and Android. The current cover lights the backdrop. The floating player bends and blurs what scrolls below it. On a computer the edges of the glass follow the light of your pointer.
 - **Black and white mode** turns the whole app, covers included, to shades of gray on a deeper black.
-- **Appearance sliders** in **Ustawienia** set the accent, backdrop hue, saturation, brightness and how clear or frosted the glass is.
+- **Appearance sliders** in **Settings** set the accent, backdrop hue, saturation, brightness and how clear or frosted the glass is.
 - **Full screen player** shows a large cover with the controls. See [shortcuts](#appearance-and-full-screen).
 - **Listening stats** show your total listening time and your top track by time played on each device.
 
@@ -43,11 +47,11 @@ Track availability depends on the provider and your region. Changes to the publi
 
 ## Appearance and full screen
 
-Open **Ustawienia → Wygląd**. **Tryb czarno-biały** switches colors off. **Kolor tła z okładki** takes the backdrop from the current cover. Moving **Odcień tła** switches it off and uses your own hue. **Przywróć domyślny wygląd** resets all sliders.
+Open **Settings → Appearance**. **Black and white mode** switches colors off. **Backdrop color from the cover** takes the backdrop from the current cover. Moving **Backdrop hue** switches it off and uses your own hue. **Reset appearance** resets all sliders.
 
 | | Windows and Linux | Android |
 | --- | --- | --- |
-| Full screen player | **F** or the button in the player | The button by the title in **Odtwarzacz** |
+| Full screen player | **F** or the button in the player | The button by the title in **Player** |
 | Whole app in full screen | **F11** | – |
 | Leave | **Esc** | Back, or the same button |
 
@@ -71,7 +75,7 @@ On Android, install the new APK over the old one. Android accepts it only if bot
 
 ## Import a playlist on Windows or Linux
 
-Open **Biblioteka**, choose **Importuj playlistę**, paste a public link and check the detected service. You can also paste a playlist URL in search and press Enter.
+Open **Library**, choose **Import playlist**, paste a public link and check the detected service. You can also paste a playlist URL in search and press Enter.
 
 | Source | Link | How Lunora finds the music |
 | --- | --- | --- |
@@ -82,35 +86,35 @@ Open **Biblioteka**, choose **Importuj playlistę**, paste a public link and che
 
 Apple Music, YouTube Music and Spotify supply names for matching against SoundCloud. The recording can differ from the original. Public views can omit private, deleted, local or region-restricted tracks. Private account libraries require a public playlist link. Lunora never asks for a password or downloads a second copy of the audio for import.
 
-Stop a long import with **Zatrzymaj import**. Paste the same link again to resume, or use **Ponów brakujące**. Matching 100 tracks takes about 15 seconds on a fast connection. The saved playlist is a local copy. Edits at the source do not automatically sync.
+Stop a long import with **Stop import**. Paste the same link again to resume, or use **Retry missing**. Matching 100 tracks takes about 15 seconds on a fast connection. The saved playlist is a local copy. Edits at the source do not automatically sync.
 
 ## Desktop audio
 
-Open **Ustawienia → Odtwarzanie** to see the current source, codec and bitrate when reported by SoundCloud.
+Open **Settings → Playback** to see the current source, codec and bitrate when reported by SoundCloud.
 
-Lunora prefers the highest available stream by default. **Oszczędzaj dane** targets 96 kb/s. The selection takes effect when the next track loads, including when you restart a track. The available formats depend on the recording. Local files play from disk in either mode.
+Lunora prefers the highest available stream by default. **Save data** targets 96 kb/s. The selection takes effect when the next track loads, including when you restart a track. The available formats depend on the recording. Local files play from disk in either mode.
 
-Try **Pełnia** for a little more bass and a gentle treble lift. Use **Płasko** to compare at the same listening volume. Your existing EQ settings stay in place until you change them.
+Try **Full** for a little more bass and a gentle treble lift. Use **Flat** to compare at the same listening volume. Your existing EQ settings stay in place until you change them.
 
 ### Volume leveling
 
-**Wyrównuj głośność** is on by default for Windows and Linux. It measures the music as it plays, after the equalizer, and adjusts gain independently for each track. It works for streams and local files without downloading a second copy. The first seconds and very quiet intros can still differ in level.
+**Even out volume** is on by default for Windows and Linux. It measures the music as it plays, after the equalizer, and adjusts gain independently for each track. It works for streams and local files without downloading a second copy. The first seconds and very quiet intros can still differ in level.
 
-The player ignores silence, limits increases to 6 dB and applies the same gain to both stereo channels. A fast guard responds to sudden changes such as a loud chorus after a quiet intro. The slower measurement uses up to 16 seconds of recent active audio so a single loud hit has less influence on the rest of the track. To hear the original levels, turn off **Wyrównuj głośność** in **Ustawienia**. This option is saved separately from the volume slider and EQ presets.
+The player ignores silence, limits increases to 6 dB and applies the same gain to both stereo channels. A fast guard responds to sudden changes such as a loud chorus after a quiet intro. The slower measurement uses up to 16 seconds of recent active audio so a single loud hit has less influence on the rest of the track. To hear the original levels, turn off **Even out volume** in **Settings**. This option is saved separately from the volume slider and EQ presets.
 
 ### Studio C on Windows and Linux
 
-Open **Odtwarzacz → Studio C**. The first time you select it, **Wzorzec C** loads a calibrated curve with softer highs and more upper bass relative to a strongly boosted bass and treble setting. Adjust any of the ten bands independently, then choose **Zapisz preset** to save your own version.
+Open **Player → Studio C**. The first time you select it, **Reference C** loads a calibrated curve with softer highs and more upper bass relative to a strongly boosted bass and treble setting. Adjust any of the ten bands independently, then choose **Save preset** to save your own version.
 
-- **Wzorzec C** restores the reference curve. **Wyzeruj** or **Płasko** sets all ten bands to zero.
-- **Klasyczny** restores your six-band controls. Each mode remembers its last curve and its own custom presets. Switching modes enables the EQ. The EQ switch bypasses the selected curve without erasing it.
+- **Reference C** restores the reference curve. **Reset** or **Flat** sets all ten bands to zero.
+- **Classic** restores your six-band controls. Each mode remembers its last curve and its own custom presets. Switching modes enables the EQ. The EQ switch bypasses the selected curve without erasing it.
 - Studio C accounts for overlapping filters when setting headroom. The volume slider stays where you left it. Match listening levels when comparing profiles.
 
 The curve sounds the same as in version 2. Tests compare it with measurements of that version at 136 frequencies each at 44.1 and 48 kHz.
 
 ## Discord Rich Presence
 
-Open **Ustawienia → Discord** and switch on **Pokazuj, czego słucham**. Discord has to run on the same computer. There is no ID to paste and no account to connect.
+Open **Settings → Discord** and switch on **Show what I'm listening to**. Discord has to run on the same computer. There is no ID to paste and no account to connect.
 
 Your profile then shows the title, artist, cover and time of the current track. This includes the titles of local files. Pausing clears the activity. Sharing is off until you switch it on. If your activity is hidden, check activity sharing in Discord's privacy settings.
 
