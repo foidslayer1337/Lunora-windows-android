@@ -187,9 +187,7 @@ mod tests {
                 _ => size = [vec2(1120., 760.), vec2(860., 600.), vec2(2560., 1440.), vec2(300., 200.)][dice.roll(4)],
             }
         }
-        // The sound thread has a language of its own in tests, and its only message here is about the missing files.
-        let fine = ["Język · Language", "Plik został przeniesiony lub usunięty."];
-        let polish: Vec<_> = texts.iter().filter(|t| !fine.contains(&t.as_str()) && (crate::language::only_polish(t) || t.contains(|c| "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ„".contains(c)))).collect();
+        let polish: Vec<_> = texts.iter().filter(|t| *t != "Język · Language" && crate::language::left_in_polish(t)).collect();
         assert!(texts.len() > 40 && polish.is_empty(), "{} English texts, Polish among them: {polish:?}", texts.len());
         assert!(pressed > 1000 && seen.len() > 30, "{pressed} presses of {seen:?}");
         app.close();
